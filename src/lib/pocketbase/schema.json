@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-25T15:45:25.674Z",
+  "generatedAt": "2026-12-09T18:16:57.650Z",
   "collections": [
     {
       "name": "users",
@@ -7,7 +7,7 @@
       "apiRules": {
         "list": "id = @request.auth.id",
         "view": "id = @request.auth.id",
-        "create": "",
+        "create": "@request.auth.id != '' && @request.auth.email = 'maurobranco@incidesolar.com.br'",
         "update": "id = @request.auth.id",
         "delete": "id = @request.auth.id"
       },
@@ -159,8 +159,8 @@
       "name": "students",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
+        "list": "@request.auth.id != '' && @request.auth.email = 'maurobranco@incidesolar.com.br'",
+        "view": "@request.auth.id != '' && @request.auth.email = 'maurobranco@incidesolar.com.br'",
         "create": "@request.auth.id != ''",
         "update": "@request.auth.id != ''",
         "delete": "@request.auth.id != ''"
@@ -722,8 +722,8 @@
       "name": "charges",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
+        "list": "@request.auth.id != '' && @request.auth.email = 'maurobranco@incidesolar.com.br'",
+        "view": "@request.auth.id != '' && @request.auth.email = 'maurobranco@incidesolar.com.br'",
         "create": "@request.auth.id != ''",
         "update": "@request.auth.id != ''",
         "delete": "@request.auth.id != ''"
@@ -847,8 +847,8 @@
       "name": "payments",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
+        "list": "@request.auth.id != '' && @request.auth.email = 'maurobranco@incidesolar.com.br'",
+        "view": "@request.auth.id != '' && @request.auth.email = 'maurobranco@incidesolar.com.br'",
         "create": "@request.auth.id != ''",
         "update": "@request.auth.id != ''",
         "delete": "@request.auth.id != ''"
@@ -963,8 +963,8 @@
       "name": "transactions",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
+        "list": "@request.auth.id != '' && @request.auth.email = 'maurobranco@incidesolar.com.br'",
+        "view": "@request.auth.id != '' && @request.auth.email = 'maurobranco@incidesolar.com.br'",
         "create": "@request.auth.id != ''",
         "update": "@request.auth.id != ''",
         "delete": "@request.auth.id != ''"

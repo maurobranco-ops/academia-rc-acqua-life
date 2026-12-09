@@ -14,8 +14,8 @@ export default function Login() {
   const location = useLocation()
   const { toast } = useToast()
 
-  const [email, setEmail] = useState('maurobranco@incidesolar.com.br')
-  const [password, setPassword] = useState('Skip@Pass')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [loading, setLoading] = useState(false)
   const [errors, setErrors] = useState<{ email?: string; password?: string; form?: string }>({})
