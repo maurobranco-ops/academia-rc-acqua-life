@@ -475,6 +475,7 @@ export const academyService = {
     id: string,
     status: 'em_aberto' | 'paga' | 'vencida' | 'cancelada',
     paidDate?: string,
+    paidMethod?: 'especie' | 'pix' | 'cartao',
   ): Promise<ChargeRecord> {
     const existingCharge = await pb.collection('charges').getOne<ChargeRecord>(id, {
       expand: 'student_id',
@@ -512,6 +513,12 @@ export const academyService = {
       status,
       amount: effectiveAmount,
       discount_amount: appliedDiscount,
+      ...(status === 'paga'
+        ? {
+            paid_date: paymentDateIso,
+            paid_method: paidMethod || 'especie',
+          }
+        : {}),
     })
 
     // If set to paga or cancelada, also find and update payment

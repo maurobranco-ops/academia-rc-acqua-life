@@ -131,6 +131,9 @@ export interface ChargeRecord extends RecordModel {
   due_date: string
   status: 'em_aberto' | 'paga' | 'vencida' | 'cancelada'
   payment_method?: 'pix' | 'cartao' | 'boleto' | 'dinheiro' | 'transferencia'
+  paid_date?: string
+  paid_method?: 'especie' | 'pix' | 'cartao'
+  reference_month?: string
   order_nsu?: string
   invoice_slug?: string
   whatsapp_sent?: boolean

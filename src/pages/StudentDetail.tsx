@@ -20,6 +20,7 @@ import {
   Ban,
   Link2,
   MessageCircle,
+  CheckCircle2,
 } from 'lucide-react'
 import {
   DropdownMenu,
@@ -233,6 +234,57 @@ export default function StudentDetail() {
   const handleOpenCancelModal = (charge: ChargeRecord) => {
     setSelectedChargeToCancel(charge)
     setCancelModalOpen(true)
+  }
+
+  // ============================================================
+  // Diálogo de quitação (forma de pagamento + data obrigatórias)
+  // ============================================================
+  const [payModalOpen, setPayModalOpen] = useState(false)
+  const [selectedChargeToPay, setSelectedChargeToPay] = useState<ChargeRecord | null>(null)
+  const [payDate, setPayDate] = useState(() => new Date().toISOString().substring(0, 10))
+  const [payMethod, setPayMethod] = useState<'especie' | 'pix' | 'cartao' | ''>('')
+  const [liquidating, setLiquidating] = useState(false)
+
+  const handleOpenPayModal = (charge: ChargeRecord) => {
+    setSelectedChargeToPay(charge)
+    setPayDate(new Date().toISOString().substring(0, 10))
+    setPayMethod('')
+    setPayModalOpen(true)
+  }
+
+  const handleConfirmPayment = async () => {
+    if (!selectedChargeToPay) return
+    if (!payDate) return
+    if (!payMethod) {
+      toast({
+        title: 'Forma de pagamento obrigatória',
+        description: 'Selecione como o pagamento foi feito (Espécie, Pix ou Cartão).',
+        variant: 'destructive',
+      })
+      return
+    }
+    setLiquidating(true)
+    try {
+      const isoPaidDate = `${payDate}T12:00:00.000Z`
+      await academyService.updateChargeStatus(
+        selectedChargeToPay.id,
+        'paga',
+        isoPaidDate,
+        payMethod,
+      )
+      toast({
+        title: 'Cobrança Liquidada!',
+        description: 'Pagamento confirmado e registrado no histórico.',
+      })
+      setPayModalOpen(false)
+      setSelectedChargeToPay(null)
+      loadData()
+    } catch (err) {
+      console.error(err)
+      toast({ title: 'Erro ao liquidar cobrança', variant: 'destructive' })
+    } finally {
+      setLiquidating(false)
+    }
   }
 
   // "Cobrar no WhatsApp": abre a conversa com o responsável (click-to-chat,
@@ -914,6 +966,17 @@ export default function StudentDetail() {
                                 <Button
                                   size="sm"
                                   variant="outline"
+                                  onClick={() => handleOpenPayModal(c)}
+                                  title="Registrar o pagamento (forma e data) e liquidar a cobrança"
+                                  className="h-7 text-xs font-semibold text-[#0F1B3D] border-[#E0E4EA] hover:bg-[#F5F7FA] rounded-lg inline-flex items-center gap-1.5"
+                                >
+                                  <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Pagar
+                                </Button>
+                              )}
+                              {isEmAberto && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
                                   disabled={sendingWaId === c.id}
                                   onClick={() => handleCobrarNoWhatsApp(c)}
                                   title="Abrir a conversa do WhatsApp com o responsável, com a mensagem pronta (valor, vencimento e PIX)"
@@ -1290,6 +1353,85 @@ export default function StudentDetail() {
           onOpenChange={setUpdateLinkOpen}
         />
       )}
+
+      {/* ============================================================== */}
+      {/* Liquidar Cobrança (forma de pagamento + data obrigatórias)     */}
+      {/* ============================================================== */}
+      <Dialog open={payModalOpen} onOpenChange={setPayModalOpen}>
+        <DialogContent className="sm:max-w-[440px] bg-white rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-[#0F1B3D]">
+              Liquidar Cobrança
+            </DialogTitle>
+            <DialogDescription className="text-xs text-[#6C757D]">
+              Confirme a forma e a data do pagamento. A data verifica as regras de desconto pontual.
+            </DialogDescription>
+          </DialogHeader>
+
+          {selectedChargeToPay && (
+            <div className="space-y-3 py-2 text-xs">
+              <div className="p-3 bg-slate-50 rounded-xl space-y-1 border border-slate-200">
+                <p className="font-bold text-[#0F1B3D] text-sm">
+                  {selectedChargeToPay.description}
+                </p>
+                <p className="text-slate-600">
+                  Vencimento: <strong>{formatDateBR(selectedChargeToPay.due_date)}</strong>
+                </p>
+                <p className="text-slate-600 font-mono">
+                  Valor nominal: <strong>R$ {selectedChargeToPay.amount.toFixed(2)}</strong>
+                </p>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="font-semibold text-[#1E2A3A]">Forma de Pagamento</Label>
+                <select
+                  value={payMethod}
+                  onChange={(e) =>
+                    setPayMethod(e.target.value as 'especie' | 'pix' | 'cartao' | '')
+                  }
+                  className="w-full h-9 rounded-md border border-input bg-transparent px-3 py-1 text-xs shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
+                  aria-label="Forma de pagamento"
+                >
+                  <option value="">Selecione…</option>
+                  <option value="especie">Espécie</option>
+                  <option value="pix">Pix</option>
+                  <option value="cartao">Cartão</option>
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="font-semibold text-[#1E2A3A]">Data do Pagamento</Label>
+                <Input
+                  type="date"
+                  value={payDate}
+                  onChange={(e) => setPayDate(e.target.value)}
+                  className="focus-visible:ring-[#D4AF37]"
+                />
+              </div>
+            </div>
+          )}
+
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setPayModalOpen(false)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={liquidating}
+              onClick={handleConfirmPayment}
+              className="bg-[#17A2B8] hover:bg-[#138496] text-white font-bold"
+            >
+              {liquidating ? 'Confirmando...' : 'Confirmar Liquidação'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

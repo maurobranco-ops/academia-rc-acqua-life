@@ -89,6 +89,7 @@ export default function Charges() {
   const [payModalOpen, setPayModalOpen] = useState(false)
   const [selectedChargeToPay, setSelectedChargeToPay] = useState<ChargeRecord | null>(null)
   const [payDate, setPayDate] = useState(() => new Date().toISOString().substring(0, 10))
+  const [payMethod, setPayMethod] = useState<'especie' | 'pix' | 'cartao' | ''>('')
   const [liquidating, setLiquidating] = useState(false)
 
   // Cancel charge modal state
@@ -246,15 +247,30 @@ export default function Charges() {
   const handleOpenPayModal = (charge: ChargeRecord) => {
     setSelectedChargeToPay(charge)
     setPayDate(new Date().toISOString().substring(0, 10))
+    setPayMethod('')
     setPayModalOpen(true)
   }
 
   const handleConfirmPayment = async () => {
     if (!selectedChargeToPay) return
+    if (!payDate) return
+    if (!payMethod) {
+      toast({
+        title: 'Forma de pagamento obrigatória',
+        description: 'Selecione como o pagamento foi feito (Espécie, Pix ou Cartão).',
+        variant: 'destructive',
+      })
+      return
+    }
     setLiquidating(true)
     try {
       const isoPaidDate = `${payDate}T12:00:00.000Z`
-      await academyService.updateChargeStatus(selectedChargeToPay.id, 'paga', isoPaidDate)
+      await academyService.updateChargeStatus(
+        selectedChargeToPay.id,
+        'paga',
+        isoPaidDate,
+        payMethod,
+      )
       triggerConfetti()
       toast({
         title: 'Cobrança Liquidada!',
@@ -1107,6 +1123,23 @@ export default function Charges() {
                     <p className="text-slate-600 font-mono">
                       Valor nominal: <strong>R$ {selectedChargeToPay.amount.toFixed(2)}</strong>
                     </p>
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label className="font-semibold text-[#1E2A3A]">Forma de Pagamento</Label>
+                    <select
+                      value={payMethod}
+                      onChange={(e) =>
+                        setPayMethod(e.target.value as 'especie' | 'pix' | 'cartao' | '')
+                      }
+                      className="w-full h-9 rounded-md border border-input bg-transparent px-3 py-1 text-xs shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
+                      aria-label="Forma de pagamento"
+                    >
+                      <option value="">Selecione…</option>
+                      <option value="especie">Espécie</option>
+                      <option value="pix">Pix</option>
+                      <option value="cartao">Cartão</option>
+                    </select>
                   </div>
 
                   <div className="space-y-1">
