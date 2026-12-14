@@ -44,7 +44,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { academyService } from '@/services/academy'
-import { getErrorMessage } from '@/lib/pocketbase/errors'
+import { getErrorMessage, translateBackendMessage } from '@/lib/pocketbase/errors'
 import { useRealtime } from '@/hooks/use-realtime'
 import type { ChargeRecord, StudentRecord, PlanRecord } from '@/types/database'
 import { useToast } from '@/hooks/use-toast'
@@ -303,7 +303,9 @@ export default function Charges() {
       const res = await academyService.cancelCharge(selectedChargeToCancel.id)
       toast({
         title: 'Cobrança cancelada!',
-        description: res.message || 'O status da cobrança e do pagamento vinculado foi atualizado.',
+        description:
+          translateBackendMessage(res.message) ||
+          'O status da cobrança e do pagamento vinculado foi atualizado.',
       })
       setCancelModalOpen(false)
       setSelectedChargeToCancel(null)

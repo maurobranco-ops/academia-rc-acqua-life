@@ -577,30 +577,62 @@ export const academyService = {
     })
   },
 
+  /**
+   * Cancela uma cobrança: marca charges.status='cancelada' e, para cada
+   * pagamento vinculado (payments.charge_id), marca status='cancelado'.
+   * NÃO existe rota /backend/v1/charges/{id}/cancel no backend — chamá-la
+   * dava 404 ("The requested resource wasn't found") e a cobrança nunca
+   * era cancelada. O fluxo é feito direto via SDK do PocketBase.
+   * Não há pagamento vinculado válido? A cobrança ainda é cancelada —
+   * ausência de pagamento NÃO é erro.
+   */
   async cancelCharge(chargeId: string): Promise<{
     success: boolean
     message: string
-    charge_id?: string
-    status?: string
+    charge_id: string
+    status: string
     payment_status?: string
   }> {
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-    }
-    if (pb.authStore.token) {
-      headers.Authorization = `Bearer ${pb.authStore.token}`
+    let updated: ChargeRecord
+    try {
+      updated = await pb.collection('charges').update<ChargeRecord>(chargeId, {
+        status: 'cancelada',
+      })
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : ''
+      throw new Error(
+        isNotFoundError(err)
+          ? 'Cobrança não encontrada — ela pode já ter sido cancelada ou removida.'
+          : translateBackendMessage(raw) || 'Não foi possível cancelar a cobrança.',
+      )
     }
 
-    const response = await fetch(`${pb.baseUrl}/backend/v1/charges/${chargeId}/cancel`, {
-      method: 'POST',
-      headers,
-    })
-
-    const data = await response.json().catch(() => ({}))
-    if (!response.ok) {
-      throw new Error(data.message || `Erro HTTP ${response.status} ao cancelar cobrança`)
+    // Pagamento(s) vinculado(s) — quando existirem de verdade
+    let paymentStatus: string | undefined
+    try {
+      const payments = await pb.collection('payments').getList<PaymentRecord>(1, 50, {
+        filter: `charge_id = "${chargeId}"`,
+      })
+      for (const pmt of payments.items) {
+        if (pmt.status !== 'cancelado') {
+          await pb.collection('payments').update(pmt.id, { status: 'cancelado' })
+        }
+      }
+      if (payments.items.length > 0) paymentStatus = 'cancelado'
+    } catch (err) {
+      // Falha ao cancelar o pagamento vinculado não desfaz a cobrança cancelada
+      console.error('Failed to cancel linked payment(s)', err)
     }
-    return data
+
+    return {
+      success: true,
+      message: paymentStatus
+        ? 'A cobrança e o pagamento vinculado foram cancelados.'
+        : 'A cobrança foi cancelada.',
+      charge_id: updated.id,
+      status: 'cancelada',
+      payment_status: paymentStatus,
+    }
   },
 
   async refundCharge(chargeId: string): Promise<void> {

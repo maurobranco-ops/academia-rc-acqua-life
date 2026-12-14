@@ -280,7 +280,7 @@ export default function StudentDetail() {
       setSelectedChargeToCancel(null)
       loadData()
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Falha ao cancelar cobrança'
+      const msg = getErrorMessage(err) || 'Falha ao cancelar cobrança'
       toast({
         title: 'Erro ao cancelar cobrança',
         description: msg,
