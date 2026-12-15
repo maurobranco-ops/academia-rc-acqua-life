@@ -669,7 +669,7 @@ export default function Charges() {
                       {charge.discount_amount && charge.discount_amount > 0 ? (
                         <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 font-bold text-[10px] flex items-center gap-1">
                           <Sparkles className="w-3 h-3 text-emerald-700" />
-                          Desconto Família -R$ {charge.discount_amount.toFixed(2)}
+                          Desconto Pontualidade -R$ {charge.discount_amount.toFixed(2)}
                         </Badge>
                       ) : null}
                     </div>
@@ -1232,6 +1232,14 @@ export default function Charges() {
                 discount > 0 &&
                 Math.abs(selectedChargeToPay.amount - (studentBaseFee - discount)) < 0.01
 
+              // Desconto de pontualidade (−R$ 10 por aluno, até o vencimento,
+              // qualquer mensalidade): quando a cobrança nasce SEM desconto
+              // pré-registrado (discount_amount = 0, como nas da automação),
+              // mostra o valor já com o desconto calculado — espelha o que o
+              // updateChargeStatus (services/academy.ts) grava ao liquidar.
+              const punctualityDiscount =
+                isOnTime && discount <= 0 ? Math.min(10, selectedChargeToPay.amount) : 0
+
               // Se a cobrança já foi emitida pelo valor líquido (com desconto), no vencimento paga o valor dela;
               // se pagar após o vencimento, soma de volta o desconto para cobrar o valor cheio.
               // Caso tenha sido emitida pelo valor cheio, até o vencimento desconta R$ 10; após o vencimento mantém o valor cheio.
@@ -1244,11 +1252,34 @@ export default function Charges() {
                 finalPayAmount = isOnTime
                   ? Math.max(0, selectedChargeToPay.amount - discount)
                   : selectedChargeToPay.amount
+              } else if (punctualityDiscount > 0) {
+                finalPayAmount = Math.max(0, selectedChargeToPay.amount - punctualityDiscount)
               }
 
               return (
                 <div className="space-y-3 py-2 text-xs">
                   <div className="p-3 bg-slate-50 rounded-xl space-y-1 border border-slate-200">
+                    {payStudent ? (
+                      <div className="flex items-center gap-2.5 mb-2">
+                        <Avatar className="w-9 h-9 border border-slate-200 bg-white shrink-0">
+                          {getStudentPhotoUrl(payStudent) ? (
+                            <AvatarImage
+                              src={getStudentPhotoUrl(payStudent)!}
+                              alt={payStudent.name}
+                              className="object-cover"
+                            />
+                          ) : null}
+                          <AvatarFallback className="text-[11px] bg-[#0F1B3D] text-white font-bold">
+                            {payStudent.name.slice(0, 2).toUpperCase()}
+                          </AvatarFallback>
+                        </Avatar>
+                        <p className="font-bold text-[#0F1B3D] text-sm truncate">
+                          {payStudent.name}
+                        </p>
+                      </div>
+                    ) : (
+                      <p className="font-bold text-slate-400 text-sm mb-2">Aluno não vinculado</p>
+                    )}
                     <p className="font-bold text-[#0F1B3D] text-sm">
                       {selectedChargeToPay.description}
                     </p>
@@ -1287,7 +1318,7 @@ export default function Charges() {
                     />
                   </div>
 
-                  {discount > 0 && (
+                  {(discount > 0 || punctualityDiscount > 0) && (
                     <div
                       className={`p-3 rounded-xl border text-xs ${
                         isOnTime
@@ -1299,8 +1330,8 @@ export default function Charges() {
                         <p className="flex items-center gap-1.5 font-semibold">
                           <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                           <span>
-                            Pago até o vencimento: Desconto Família de -R$ {discount.toFixed(2)}{' '}
-                            aplicado!
+                            Pago até o vencimento: Desconto Pontualidade de -R${' '}
+                            {(discount > 0 ? discount : punctualityDiscount).toFixed(2)} aplicado!
                           </span>
                         </p>
                       ) : (
