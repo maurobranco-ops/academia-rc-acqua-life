@@ -51,6 +51,7 @@ import { useToast } from '@/hooks/use-toast'
 import { calculateStudentCharge, getFamilyStudents } from '@/lib/familyRules'
 import { sendChargeWhatsApp, formatWhatsAppSentStamp } from '@/lib/whatsappCharge'
 import { formatDateBR, readDateParts } from '@/lib/dates'
+import { VoiceChargeControl } from '@/components/VoiceChargeControl'
 
 // Vencimento default do diálogo sem aluno selecionado: hoje + 5 dias
 // (data local, sem o deslocamento de fuso do toISOString).
@@ -316,6 +317,52 @@ export default function Charges() {
     setPayModalOpen(true)
   }
 
+  // Comando de voz "quitar <nome>, <forma>": abre o MESMO diálogo de
+  // quitação, já com a forma de pagamento preenchida. Data = hoje (default
+  // do diálogo) e nada é liquidado sem o clique em "Confirmar Liquidação".
+  const handleOpenPayModalWithMethod = (chargeId: string, method: 'especie' | 'pix' | 'cartao') => {
+    const charge = charges.find((c) => c.id === chargeId)
+    if (!charge) return
+    setSelectedChargeToPay(charge)
+    setPayDate(new Date().toISOString().substring(0, 10))
+    setPayMethod(method)
+    setPayModalOpen(true)
+  }
+
+  // Comando de voz "gerar cobrança <nome>, <valor>, vencimento dia <n>":
+  // preenche o MESMO diálogo "Emitir Nova Cobrança". O ref de defaults é
+  // usado (o aluno falou foi escolhido: o prefill automático por query param
+  // não deve sobrescrever o valor falado) e o valor/vencimento caem apenas
+  // quando ditados (0 = não falado → defaults do aluno, igual ao fluxo manual).
+  const handleVoiceNewCharge = (studentId: string, amount: number, dueDay: number) => {
+    const st = students.find((s) => s.id === studentId)
+    if (!st) return
+    setFormStudentId(studentId)
+    setStudentSearchQuery('')
+    appliedStudentDefaultsRef.current = studentId
+    applyStudentDefaults(st)
+    if (amount > 0) setFormAmount(String(amount))
+    if (dueDay >= 1 && dueDay <= 31) {
+      // Dia falado: mesmo cálculo do due_day do cadastro (mês corrente ou
+      // seguinte, se o dia já passou).
+      const today = new Date()
+      let year = today.getFullYear()
+      let month = today.getMonth()
+      if (today.getDate() > dueDay) {
+        month += 1
+        if (month > 11) {
+          month = 0
+          year += 1
+        }
+      }
+      const lastDay = new Date(year, month + 1, 0).getDate()
+      const day = Math.min(dueDay, lastDay)
+      const pad = (n: number) => String(n).padStart(2, '0')
+      setFormDueDate(`${year}-${pad(month + 1)}-${pad(day)}`)
+    }
+    setNewModalOpen(true)
+  }
+
   const handleConfirmPayment = async () => {
     if (!selectedChargeToPay) return
     if (!payDate) return
@@ -501,18 +548,26 @@ export default function Charges() {
           </p>
         </div>
 
-        <Button
-          onClick={() => {
-            setFormStudentId('')
-            setStudentSearchQuery('')
-            setFormDueDate(defaultDueDate())
-            appliedStudentDefaultsRef.current = ''
-            setNewModalOpen(true)
-          }}
-          className="bg-[#D4AF37] hover:bg-[#B8953A] text-[#0F1B3D] font-bold shadow-md text-xs h-10 px-4 rounded-xl flex items-center gap-2"
-        >
-          <Plus className="w-4 h-4" /> Nova Cobrança
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <VoiceChargeControl
+            students={students}
+            charges={charges}
+            onOpenLiquidar={handleOpenPayModalWithMethod}
+            onOpenNovaCobranca={handleVoiceNewCharge}
+          />
+          <Button
+            onClick={() => {
+              setFormStudentId('')
+              setStudentSearchQuery('')
+              setFormDueDate(defaultDueDate())
+              appliedStudentDefaultsRef.current = ''
+              setNewModalOpen(true)
+            }}
+            className="bg-[#D4AF37] hover:bg-[#B8953A] text-[#0F1B3D] font-bold shadow-md text-xs h-10 px-4 rounded-xl flex items-center gap-2"
+          >
+            <Plus className="w-4 h-4" /> Nova Cobrança
+          </Button>
+        </div>
       </div>
 
       {/* Status Tabs Navigation */}
