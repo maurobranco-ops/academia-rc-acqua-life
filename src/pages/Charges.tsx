@@ -451,9 +451,22 @@ export default function Charges() {
     }
   }
 
+  // Ordenação: vencimento mais próximo primeiro (crescente) e, em caso de
+  // empate, ordem alfabética do nome do aluno. Aplica-se ao resultado já
+  // filtrado pela aba de status.
   const filteredCharges = useMemo(() => {
-    return charges.filter((c) => c.status === statusTab)
-  }, [charges, statusTab])
+    return charges
+      .filter((c) => c.status === statusTab)
+      .slice()
+      .sort((a, b) => {
+        const dueA = a.due_date || ''
+        const dueB = b.due_date || ''
+        if (dueA !== dueB) return dueA < dueB ? -1 : 1
+        const nameA = normalizeName(students.find((s) => s.id === a.student_id)?.name || '')
+        const nameB = normalizeName(students.find((s) => s.id === b.student_id)?.name || '')
+        return nameA.localeCompare(nameB, 'pt-BR')
+      })
+  }, [charges, statusTab, students])
 
   if (loading) {
     return (
