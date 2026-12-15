@@ -1193,11 +1193,6 @@ export default function Students() {
                                   (isFam ? 100 : 110)
                                 ).toFixed(2)}
                               </span>
-                              {isFam && (
-                                <span className="block text-[10px] text-emerald-600 font-semibold">
-                                  R$ 90,00 em dia (-R$ 10)
-                                </span>
-                              )}
                             </div>
 
                             <div className="text-left md:text-right text-xs">
@@ -1357,12 +1352,6 @@ export default function Students() {
 
                           <td className="px-4 py-3.5 font-mono font-bold text-[#0F1B3D]">
                             R$ {(st.monthly_fee || plan?.monthly_price || 110).toFixed(2)}
-                            {st.discounted_fee &&
-                            st.discounted_fee < (st.monthly_fee || plan?.monthly_price || 110) ? (
-                              <span className="block text-[10px] text-emerald-600 font-semibold">
-                                R$ {st.discounted_fee.toFixed(2)} em dia
-                              </span>
-                            ) : null}
                           </td>
 
                           <td className="px-4 py-3.5 text-xs text-[#6C757D]">

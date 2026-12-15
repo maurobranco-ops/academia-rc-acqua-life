@@ -666,15 +666,6 @@ export default function StudentDetail() {
                     <strong className="text-[#0F1B3D] font-bold">
                       R$ {(student.monthly_fee ?? plan?.monthly_price ?? 110).toFixed(2)}
                     </strong>
-                    {student.discounted_fee ? (
-                      <>
-                        {' '}
-                        • Com Desconto:{' '}
-                        <strong className="text-emerald-700 font-bold">
-                          R$ {student.discounted_fee.toFixed(2)}
-                        </strong>
-                      </>
-                    ) : null}
                     {student.due_day ? ` • Vencimento dia ${student.due_day}` : ''}
                   </>
                 ) : (
