@@ -17,6 +17,17 @@
 //     naquele mês (reference_month = "AAAA-MM", criada pelo app ou por este
 //     job), NÃO cria outra.
 //
+// A rota manual POST /backend/v1/recurring-billing/run-now aceita corpo JSON
+// opcional:
+//   { "target_date": "AAAA-MM-DD" }        — muda a data de referência da
+//     janela (em vez de hoje+7): gera para quem vence exatamente nesse dia;
+//   { "catch_up": true, "reference_month": "AAAA-MM" } — modo catch-up: gera
+//     para TODOS os alunos ativos do mês de referência cujo vencimento já
+//     passou (ou cai dentro de 7 dias a partir de hoje), um registro por
+//     aluno/competência, com os mesmos salvaguardas (dedupe por
+//     reference_month, isentos pulados, valores 110/100/90/75, payment
+//     vinculado pendente e devido_at = vencimento real daquele mês).
+//
 // Regras do JSVM (goja): SEM optional chaining em nenhum caminho; funções
 // top-level NÃO são visíveis dentro dos callbacks (cada callback roda em pool
 // próprio) — todo o código auxiliar vai EMBUTIDO em cada callback; leitura de
@@ -318,34 +329,72 @@ routerAdd('POST', '/backend/v1/recurring-billing/run-now', (e) => {
 
   const app = e.app
   const today = toPureDateJs(new Date())
-  const targetDate = addDaysPureJs(today, 7)
+
+  // Corpo JSON opcional: { target_date, catch_up, reference_month }.
+  let body = {}
+  try {
+    if (info.body) body = info.body
+  } catch (_) {
+    body = {}
+  }
+  const catchUp = body.catch_up === true
+  const targetDateParam = typeof body.target_date === 'string' ? body.target_date : ''
+  const refMonthParam = typeof body.reference_month === 'string' ? body.reference_month : ''
 
   const summary = {
-    targetDate: targetDate,
+    mode: catchUp ? 'catch_up' : 'janela',
+    targetDate: '',
+    referenceMonth: '',
     processedCount: 0,
     createdCount: 0,
     alreadyIssuedCount: 0,
     skippedIsentoCount: 0,
     errors: [],
   }
-  if (!targetDate) {
-    return e.json(200, { success: true, message: 'Sem data alvo.', summary: summary })
-  }
 
-  const targetParts = parsePureDateJs(targetDate)
-  if (!targetParts) {
-    return e.json(200, { success: true, message: 'Sem data alvo.', summary: summary })
-  }
-  const targetDay = targetParts.getUTCDate()
-  const referenceMonth = targetParts.getUTCFullYear() + '-' + pad2Js(targetParts.getUTCMonth() + 1)
+  // Limite da janela: hoje + 7 dias. No catch-up, gera todo vencimento do mês
+  // de referência até essa data (vencidos + os que caem na janela).
+  const limitPure = addDaysPureJs(today, 7)
 
-  const dueDateIso =
-    targetParts.getUTCFullYear() +
-    '-' +
-    pad2Js(targetParts.getUTCMonth() + 1) +
-    '-' +
-    pad2Js(targetDay) +
-    ' 00:00:00.000Z'
+  let targetDate = ''
+  let referenceMonth = ''
+  let targetParts = null
+  if (catchUp) {
+    if (refMonthParam !== '') {
+      if (!/^[0-9]{4}-[0-9]{2}$/.test(refMonthParam)) {
+        return e.json(400, {
+          success: false,
+          message: 'reference_month inválido: use o formato "AAAA-MM" (ex.: "2026-12").',
+        })
+      }
+      referenceMonth = refMonthParam
+    } else {
+      referenceMonth = today.substring(0, 7)
+    }
+    summary.targetDate = today
+  } else {
+    targetDate = targetDateParam !== '' ? targetDateParam : addDaysPureJs(today, 7)
+    if (
+      !targetDate ||
+      !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(targetDate) ||
+      !parsePureDateJs(targetDate)
+    ) {
+      return e.json(400, {
+        success: false,
+        message: 'target_date inválido: use o formato "AAAA-MM-DD" (ex.: "2026-12-05").',
+      })
+    }
+    targetParts = parsePureDateJs(targetDate)
+    referenceMonth = targetParts.getUTCFullYear() + '-' + pad2Js(targetParts.getUTCMonth() + 1)
+  }
+  summary.referenceMonth = referenceMonth
+
+  const targetDay = catchUp ? 0 : targetParts.getUTCDate()
+
+  // Último dia do mês de referência (due_day 29/30/31 em meses curtos).
+  const refYear = parseInt(referenceMonth.substring(0, 4), 10)
+  const refMonthNum = parseInt(referenceMonth.substring(5, 7), 10)
+  const daysInRefMonth = new Date(Date.UTC(refYear, refMonthNum, 0)).getUTCDate()
 
   const planFeeMap = {}
   const planNameMap = {}
@@ -406,7 +455,20 @@ routerAdd('POST', '/backend/v1/recurring-billing/run-now', (e) => {
 
     const dueDay = student.getInt('due_day')
     if (!dueDay || dueDay <= 0) continue
-    if (targetDay !== dueDay) continue
+
+    // Vencimento da competência: na janela normal é a data alvo exata; no
+    // catch-up é o due_day composto no mês de referência (com clamp em meses
+    // curtos), gerado somente se já venceu ou cai dentro da janela de 7 dias.
+    let dueDatePure = ''
+    if (catchUp) {
+      const effDay = dueDay > daysInRefMonth ? daysInRefMonth : dueDay
+      dueDatePure = referenceMonth + '-' + pad2Js(effDay)
+      if (!limitPure || dueDatePure > limitPure) continue
+    } else {
+      if (targetDay !== dueDay) continue
+      dueDatePure = targetDate
+    }
+    const dueDateIso = dueDatePure + ' 00:00:00.000Z'
 
     const planId = student.getString('plan_id')
     const studentFee = student.getFloat('monthly_fee')
@@ -483,21 +545,24 @@ routerAdd('POST', '/backend/v1/recurring-billing/run-now', (e) => {
   }
 
   const message =
-    'Cobranças de ' +
-    summary.targetDate +
+    (catchUp ? 'Catch-up ' + referenceMonth : 'Cobranças de ' + summary.targetDate) +
     ': ' +
     summary.createdCount +
     ' criada(s), ' +
     summary.alreadyIssuedCount +
     ' já existente(s), ' +
     summary.skippedIsentoCount +
-    ' isento(s).'
+    ' isento(s), ' +
+    summary.processedCount +
+    ' aluno(s) avaliado(s).'
 
   return e.json(200, {
     success: true,
-    summary: 'alvo=' + summary.targetDate,
+    summary: (catchUp ? 'catch_up=' : 'alvo=') + (catchUp ? referenceMonth : summary.targetDate),
     message: message,
+    mode: catchUp ? 'catch_up' : 'janela',
     targetDueDate: summary.targetDate,
+    referenceMonth: referenceMonth,
     processedCount: summary.processedCount,
     createdCount: summary.createdCount,
     alreadyIssuedCount: summary.alreadyIssuedCount,
