@@ -58,9 +58,12 @@ export const academyService = {
   /**
    * POST /backend/v1/plans/propagate-fees — propaga o novo valor do plano para
    * os alunos ATIVOS daquele plano (roda no servidor, após o update do plano).
-   * Preserva isentos (fee_suspended/situation isento/R$ 0) e valores
-   * personalizados; no plano Família, quem pagava (valor antigo − 10) passa a
-   * pagar (novo valor − 10) e mensalidade abaixo de R$ 100 não recebe desconto.
+   * O "valor padrão antigo" é detectado pela MODA das mensalidades dos alunos
+   * ativos do plano (old_price é só fallback), o que cura defasagem de dados de
+   * antes da propagação existir. Preserva isentos (fee_suspended/situation
+   * isento/R$ 0) e valores personalizados; no plano Família, quem pagava
+   * (padrão antigo − 10) passa a pagar (novo valor − 10) e mensalidade abaixo de
+   * R$ 100 não recebe desconto.
    */
   async propagatePlanFees(payload: {
     plan_id: string
@@ -69,6 +72,9 @@ export const academyService = {
   }): Promise<{
     success: boolean
     plan?: string
+    detected_pattern?: number
+    detected_from_students?: number
+    used_fallback_old_price?: boolean
     updated: number
     skipped_isento: number
     skipped_custom: number

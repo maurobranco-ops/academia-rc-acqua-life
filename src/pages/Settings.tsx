@@ -298,37 +298,36 @@ export default function Settings() {
           description: planDesc,
         })
 
-        // Propaga o novo valor para os alunos ATIVOS do plano (preserva isentos
-        // e valores personalizados; no Família, descontos de R$ 10 acompanham).
-        if (oldPrice !== newPrice) {
-          try {
-            const prop = await academyService.propagatePlanFees({
-              plan_id: editingPlan.id,
-              old_price: oldPrice,
-              new_price: newPrice,
-            })
-            toast({
-              title: 'Plano atualizado com sucesso!',
-              description:
-                `${prop.updated} aluno(s) atualizado(s).` +
-                (prop.skipped_custom > 0
-                  ? ` ${prop.skipped_custom} com valor personalizado preservado.`
-                  : '') +
-                (prop.skipped_isento > 0
-                  ? ` ${prop.skipped_isento} isento(s) não alterado(s).`
-                  : ''),
-            })
-          } catch (propErr) {
-            console.error(propErr)
-            toast({
-              title: 'Plano salvo, mas a propagação falhou',
-              description:
-                'O valor do plano foi alterado, porém as mensalidades dos alunos não foram atualizadas. Tente salvar novamente com o mesmo valor.',
-              variant: 'destructive',
-            })
-          }
-        } else {
-          toast({ title: 'Plano atualizado com sucesso!' })
+        // Propaga o valor para os alunos ATIVOS do plano — MESMO quando o preço
+        // salvo é igual ao anterior, para curar defasagem de mensalidades de
+        // antes da propagação existir (o padrão antigo é detectado pela moda
+        // dos alunos no servidor). Preserva isentos e valores personalizados.
+        try {
+          const prop = await academyService.propagatePlanFees({
+            plan_id: editingPlan.id,
+            old_price: oldPrice,
+            new_price: newPrice,
+          })
+          toast({
+            title:
+              prop.updated > 0
+                ? 'Mensalidades dos alunos atualizadas!'
+                : 'Plano salvo — nada a atualizar',
+            description:
+              `${prop.updated} aluno(s) atualizado(s).` +
+              (prop.skipped_custom > 0
+                ? ` ${prop.skipped_custom} com valor personalizado preservado.`
+                : '') +
+              (prop.skipped_isento > 0 ? ` ${prop.skipped_isento} isento(s) não alterado(s).` : ''),
+          })
+        } catch (propErr) {
+          console.error(propErr)
+          toast({
+            title: 'Plano salvo, mas a propagação falhou',
+            description:
+              'O plano foi salvo, porém as mensalidades dos alunos não foram atualizadas. Tente salvar novamente (mesmo sem alterar o valor).',
+            variant: 'destructive',
+          })
         }
       } else {
         await academyService.createPlan({
