@@ -492,6 +492,8 @@ export default function Charges() {
           onClick={() => {
             setFormStudentId('')
             setStudentSearchQuery('')
+            setFormDueDate(defaultDueDate())
+            appliedStudentDefaultsRef.current = ''
             setNewModalOpen(true)
           }}
           className="bg-[#D4AF37] hover:bg-[#B8953A] text-[#0F1B3D] font-bold shadow-md text-xs h-10 px-4 rounded-xl flex items-center gap-2"
