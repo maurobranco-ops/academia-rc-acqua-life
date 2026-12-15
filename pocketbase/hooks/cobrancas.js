@@ -334,10 +334,21 @@ routerAdd('POST', '/backend/v1/recurring-billing/run-now', (e) => {
   const today = toPureDateJs(new Date())
 
   // Corpo JSON opcional: { target_date, catch_up, reference_month }.
+  // No JSVM o corpo chega como string JSON (info.body é []byte); parse
+  // manual com JSON.parse, com fallback para objeto já decodificado.
   let body = {}
   try {
-    if (info.body) body = info.body
-  } catch (_) {
+    if (info.body === undefined || info.body === null) {
+      body = {}
+    } else if (typeof info.body === 'string') {
+      const trimmed = info.body.replace(/^\uFEFF/, '').trim()
+      if (trimmed !== '') body = JSON.parse(trimmed)
+      else body = {}
+    } else {
+      body = info.body
+    }
+  } catch (parseErr) {
+    console.log('[run-now] corpo ignorado (não é JSON válido): ' + parseErr)
     body = {}
   }
   const catchUp = body.catch_up === true
