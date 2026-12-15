@@ -160,7 +160,10 @@ export default function Charges() {
     if (st) {
       const calc = calculateStudentCharge(st, plans, students)
       const pl = plans.find((p) => p.id === st.plan_id)
-      setFormAmount(String(calc.finalAmount))
+      // Valor CHEIO da mensalidade (padrão da automação cobrancas.js:
+      // amount = valor cheio + discount_amount). O desconto família entra
+      // apenas no campo próprio e no total exibido.
+      setFormAmount(String(calc.baseAmount))
       setFormDiscountAmount(String(calc.discountAmount))
       setIsFamilyCharge(calc.isFamilyPlan)
       setFormDescription(
@@ -169,7 +172,10 @@ export default function Charges() {
     }
   }
 
-  // Clear selected student in new charge modal
+  // Total ao vivo do diálogo "Emitir Nova Cobrança": Valor a Cobrar − Desconto.
+  // O desconto família subtrai do valor cheio (igual à automação cobrancas.js).
+  const newChargeTotal = Math.max(0, Number(formAmount || 0) - (Number(formDiscountAmount) || 0))
+
   const handleClearSelectedStudent = () => {
     setFormStudentId('')
     setStudentSearchQuery('')
@@ -215,11 +221,25 @@ export default function Charges() {
 
     setSubmitting(true)
     try {
+      const discountValue = Number(formDiscountAmount) || 0
+      const amountValue = Math.max(0, Number(formAmount) || 0)
+      // Padrão da automação (cobrancas.js): amount = valor CHEIO da
+      // mensalidade + discount_amount com o desconto família — nunca o valor
+      // já líquido. updateChargeStatus interpreta amount cheio + desconto:
+      // pago até o vencimento liquida em amount − discount; atrasado, em cheio.
+      if (discountValue > amountValue) {
+        toast({
+          title: 'Desconto maior que o valor',
+          description: 'O desconto não pode ser maior que o valor a cobrar.',
+          variant: 'destructive',
+        })
+        return
+      }
       const created = await academyService.createCharge({
         student_id: formStudentId,
         description: formDescription,
-        amount: Number(formAmount),
-        discount_amount: Number(formDiscountAmount) || 0,
+        amount: amountValue,
+        discount_amount: discountValue,
         due_date: `${formDueDate} 00:00:00.000Z`,
         status: 'em_aberto',
         payment_method: formMethod,
@@ -924,7 +944,7 @@ export default function Charges() {
                   <div className="flex flex-col justify-end text-xs">
                     <span className="text-[10px] text-slate-500">Total da cobrança:</span>
                     <span className="font-bold font-mono text-emerald-700 text-sm">
-                      R$ {Number(formAmount || 0).toFixed(2)}
+                      R$ {newChargeTotal.toFixed(2)}
                     </span>
                   </div>
                 </div>
