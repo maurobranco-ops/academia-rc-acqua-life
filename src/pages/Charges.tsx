@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react'
+import React, { useState, useEffect, useMemo, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
   Plus,
@@ -52,6 +52,37 @@ import { calculateStudentCharge, getFamilyStudents } from '@/lib/familyRules'
 import { sendChargeWhatsApp, formatWhatsAppSentStamp } from '@/lib/whatsappCharge'
 import { formatDateBR, readDateParts } from '@/lib/dates'
 
+// Vencimento default do diálogo sem aluno selecionado: hoje + 5 dias
+// (data local, sem o deslocamento de fuso do toISOString).
+const defaultDueDate = () => {
+  const d = new Date()
+  d.setDate(d.getDate() + 5)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+// Vencimento do aluno pelo due_day do cadastro: dia do mês corrente;
+// se o dia já passou, usa o mês seguinte (mensalidade seguinte).
+// O vencimento NO dia due_day ainda conta como mês corrente (em dia até o fim do dia).
+const dueDateFromStudent = (dueDay?: number) => {
+  if (!dueDay || dueDay < 1 || dueDay > 31) return defaultDueDate()
+  const today = new Date()
+  let year = today.getFullYear()
+  let month = today.getMonth()
+  if (today.getDate() > dueDay) {
+    month += 1
+    if (month > 11) {
+      month = 0
+      year += 1
+    }
+  }
+  // Clamp para o último dia do mês (ex.: due_day 31 em fev vira 28/29)
+  const lastDay = new Date(year, month + 1, 0).getDate()
+  const day = Math.min(dueDay, lastDay)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${year}-${pad(month + 1)}-${pad(day)}`
+}
+
 export default function Charges() {
   const [searchParams] = useSearchParams()
   const { toast } = useToast()
@@ -76,11 +107,7 @@ export default function Charges() {
   const [formDescription, setFormDescription] = useState('Mensalidade de Natação')
   const [formAmount, setFormAmount] = useState('110')
   const [formDiscountAmount, setFormDiscountAmount] = useState('0')
-  const [formDueDate, setFormDueDate] = useState(() => {
-    const d = new Date()
-    d.setDate(d.getDate() + 5)
-    return d.toISOString().substring(0, 10)
-  })
+  const [formDueDate, setFormDueDate] = useState(defaultDueDate)
   const [formMethod, setFormMethod] = useState<'pix' | 'cartao' | 'boleto'>('pix')
   const [isFamilyCharge, setIsFamilyCharge] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -140,9 +167,7 @@ export default function Charges() {
   useEffect(() => {
     if (searchParams.get('novo') === '1') {
       const alunoParam = searchParams.get('aluno')
-      const valorParam = searchParams.get('valor')
       if (alunoParam) setFormStudentId(alunoParam)
-      if (valorParam) setFormAmount(valorParam)
       setNewModalOpen(true)
     }
   }, [searchParams])
@@ -152,25 +177,44 @@ export default function Charges() {
     setTimeout(() => setShowConfetti(false), 2500)
   }
 
-  // Auto-fill amount when student changes
+  // Defaults do aluno selecionado: valor cheio, desconto família e
+  // Vencimento = due_day do cadastro (mês corrente ou seguinte, se já passou).
+  // O campo Vencimento continua editável depois do prefill.
+  const applyStudentDefaults = (st: StudentRecord) => {
+    const calc = calculateStudentCharge(st, plans, students)
+    const pl = plans.find((p) => p.id === st.plan_id)
+    // Valor CHEIO da mensalidade (padrão da automação cobrancas.js:
+    // amount = valor cheio + discount_amount). O desconto família entra
+    // apenas no campo próprio e no total exibido.
+    setFormAmount(String(calc.baseAmount))
+    setFormDiscountAmount(String(calc.discountAmount))
+    setIsFamilyCharge(calc.isFamilyPlan)
+    setFormDescription(`Mensalidade — ${pl?.name || (calc.isFamilyPlan ? 'Família' : 'Integral')}`)
+    setFormDueDate(dueDateFromStudent(st.due_day))
+  }
+
+  // Auto-fill when student changes
   const handleStudentChange = (stId: string) => {
     setFormStudentId(stId)
     setStudentSearchQuery('')
     const st = students.find((s) => s.id === stId)
-    if (st) {
-      const calc = calculateStudentCharge(st, plans, students)
-      const pl = plans.find((p) => p.id === st.plan_id)
-      // Valor CHEIO da mensalidade (padrão da automação cobrancas.js:
-      // amount = valor cheio + discount_amount). O desconto família entra
-      // apenas no campo próprio e no total exibido.
-      setFormAmount(String(calc.baseAmount))
-      setFormDiscountAmount(String(calc.discountAmount))
-      setIsFamilyCharge(calc.isFamilyPlan)
-      setFormDescription(
-        `Mensalidade — ${pl?.name || (calc.isFamilyPlan ? 'Família' : 'Integral')}`,
-      )
-    }
+    if (st) applyStudentDefaults(st)
   }
+
+  // Atalho "Nova Cobrança" vindo do detalhe do aluno (?novo=1&aluno=...):
+  // a lista de alunos chega async, então os defaults são aplicados assim que
+  // o aluno existir em `students`. O ref garante que roda uma vez por aluno
+  // (não sobrescreve edições manuais em reloads do realtime).
+  const appliedStudentDefaultsRef = useRef('')
+  useEffect(() => {
+    if (!formStudentId || students.length === 0) return
+    if (appliedStudentDefaultsRef.current === formStudentId) return
+    const st = students.find((s) => s.id === formStudentId)
+    if (!st) return
+    appliedStudentDefaultsRef.current = formStudentId
+    applyStudentDefaults(st)
+  }, [formStudentId, students])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
 
   // Total ao vivo do diálogo "Emitir Nova Cobrança": Valor a Cobrar − Desconto.
   // O desconto família subtrai do valor cheio (igual à automação cobrancas.js).
@@ -181,6 +225,7 @@ export default function Charges() {
     setStudentSearchQuery('')
     setIsFamilyCharge(false)
     setFormDiscountAmount('0')
+    setFormDueDate(defaultDueDate())
   }
 
   // Filter students for modal search
