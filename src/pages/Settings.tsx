@@ -290,12 +290,46 @@ export default function Settings() {
 
     try {
       if (editingPlan) {
+        const oldPrice = editingPlan.monthly_price
+        const newPrice = Number(planPrice)
         await academyService.updatePlan(editingPlan.id, {
           name: planName,
-          monthly_price: Number(planPrice),
+          monthly_price: newPrice,
           description: planDesc,
         })
-        toast({ title: 'Plano atualizado com sucesso!' })
+
+        // Propaga o novo valor para os alunos ATIVOS do plano (preserva isentos
+        // e valores personalizados; no Família, descontos de R$ 10 acompanham).
+        if (oldPrice !== newPrice) {
+          try {
+            const prop = await academyService.propagatePlanFees({
+              plan_id: editingPlan.id,
+              old_price: oldPrice,
+              new_price: newPrice,
+            })
+            toast({
+              title: 'Plano atualizado com sucesso!',
+              description:
+                `${prop.updated} aluno(s) atualizado(s).` +
+                (prop.skipped_custom > 0
+                  ? ` ${prop.skipped_custom} com valor personalizado preservado.`
+                  : '') +
+                (prop.skipped_isento > 0
+                  ? ` ${prop.skipped_isento} isento(s) não alterado(s).`
+                  : ''),
+            })
+          } catch (propErr) {
+            console.error(propErr)
+            toast({
+              title: 'Plano salvo, mas a propagação falhou',
+              description:
+                'O valor do plano foi alterado, porém as mensalidades dos alunos não foram atualizadas. Tente salvar novamente com o mesmo valor.',
+              variant: 'destructive',
+            })
+          }
+        } else {
+          toast({ title: 'Plano atualizado com sucesso!' })
+        }
       } else {
         await academyService.createPlan({
           name: planName,

@@ -61,8 +61,7 @@ cronAdd('tmp-catchup-2026-12', '* * * * *', () => {
       body: body,
     })
     console.log(
-      '[tmp-catchup] run=" + (runCount + 1) + " status=' + resp.status + ' body=' + resp.raw +
-        '"',
+      '[tmp-catchup] run=" + (runCount + 1) + " status=' + resp.status + ' body=' + resp.raw + '"',
     )
   } catch (err) {
     console.log('[tmp-catchup] erro na chamada: ' + err)

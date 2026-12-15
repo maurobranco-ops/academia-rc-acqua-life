@@ -228,36 +228,36 @@ cronAdd('geracao-cobrancas-diaria', '30 5 * * *', () => {
       lname.indexOf('fam') >= 0 ||
       studentFee === PLAN_FAMILIA_FEE ||
       guardianCounts[familyKeys[student.id]] > 1
-  const discount = isFamilyPlan ? FAMILY_DISCOUNT : 0
+    const discount = isFamilyPlan ? FAMILY_DISCOUNT : 0
 
-  const planLabel = planName !== '' ? planName : 'Integral'
-  const description = 'Mensalidade ' + referenceMonth + ' — ' + planLabel
+    const planLabel = planName !== '' ? planName : 'Integral'
+    const description = 'Mensalidade ' + referenceMonth + ' — ' + planLabel
 
-  try {
-    const charge = new Record(chargesCol)
-    charge.set('student_id', student.id)
-    charge.set('description', description)
-    charge.set('amount', baseAmount)
-    charge.set('discount_amount', discount)
-    charge.set('due_date', dueDateIso)
-    charge.set('status', 'em_aberto')
-    charge.set('reference_month', referenceMonth)
-    app.save(charge)
+    try {
+      const charge = new Record(chargesCol)
+      charge.set('student_id', student.id)
+      charge.set('description', description)
+      charge.set('amount', baseAmount)
+      charge.set('discount_amount', discount)
+      charge.set('due_date', dueDateIso)
+      charge.set('status', 'em_aberto')
+      charge.set('reference_month', referenceMonth)
+      app.save(charge)
 
-    const payment = new Record(paymentsCol)
-    payment.set('student_id', student.id)
-    payment.set('charge_id', charge.id)
-    payment.set('plan_id', planId)
-    payment.set('amount', baseAmount)
-    payment.set('discount_amount', discount)
-    payment.set('due_date', dueDateIso)
-    payment.set('status', 'pendente')
-    app.save(payment)
+      const payment = new Record(paymentsCol)
+      payment.set('student_id', student.id)
+      payment.set('charge_id', charge.id)
+      payment.set('plan_id', planId)
+      payment.set('amount', baseAmount)
+      payment.set('discount_amount', discount)
+      payment.set('due_date', dueDateIso)
+      payment.set('status', 'pendente')
+      app.save(payment)
 
-    summary.createdCount++
-  } catch (err) {
-    summary.errors.push('Erro ao criar cobrança de ' + student.getString('name') + ': ' + err)
-  }
+      summary.createdCount++
+    } catch (err) {
+      summary.errors.push('Erro ao criar cobrança de ' + student.getString('name') + ': ' + err)
+    }
   }
 
   console.log(

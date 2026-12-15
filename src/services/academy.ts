@@ -55,6 +55,43 @@ export const academyService = {
   async updatePlan(id: string, data: Partial<PlanRecord>): Promise<PlanRecord> {
     return pb.collection('plans').update<PlanRecord>(id, data)
   },
+  /**
+   * POST /backend/v1/plans/propagate-fees — propaga o novo valor do plano para
+   * os alunos ATIVOS daquele plano (roda no servidor, após o update do plano).
+   * Preserva isentos (fee_suspended/situation isento/R$ 0) e valores
+   * personalizados; no plano Família, quem pagava (valor antigo − 10) passa a
+   * pagar (novo valor − 10) e mensalidade abaixo de R$ 100 não recebe desconto.
+   */
+  async propagatePlanFees(payload: {
+    plan_id: string
+    old_price: number
+    new_price: number
+  }): Promise<{
+    success: boolean
+    plan?: string
+    updated: number
+    skipped_isento: number
+    skipped_custom: number
+    details?: Array<{ id?: string; name: string; from?: number; to?: number; error?: string }>
+  }> {
+    const response = await fetch(`${pb.baseUrl}/backend/v1/plans/propagate-fees`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: pb.authStore.token,
+      },
+      body: JSON.stringify(payload),
+    })
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok) {
+      throw new Error(
+        translateBackendMessage(
+          data.message || `Erro HTTP ${response.status} ao propagar mensalidades`,
+        ),
+      )
+    }
+    return data
+  },
   async deletePlan(id: string): Promise<boolean> {
     return this._deleteTolerant('plans', id)
   },
