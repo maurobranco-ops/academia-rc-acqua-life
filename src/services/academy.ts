@@ -542,14 +542,24 @@ export const academyService = {
           : new Date(paymentDateIso).setHours(0, 0, 0, 0) <=
             new Date(existingCharge.due_date).setHours(23, 59, 59, 999)
 
-      // Se pago em dia e houver desconto família registrado ou aplicável
-      if (isOnTime && appliedDiscount > 0) {
-        // o valor pago já reflete ou mantém o desconto
-      } else if (!isOnTime && appliedDiscount > 0) {
-        // Se pago após a data de vencimento, o desconto de família de R$ 10 não se aplica (valor cheio)
+      // Desconto de pontualidade: −R$ 10 POR ALUNO quando pago até o
+      // vencimento — vale para QUALQUER mensalidade, inclusive abaixo de
+      // R$ 100 (não confundir com o desconto família). Pagamento após o
+      // vencimento = valor cheio, sem desconto. Nunca deixar negativo.
+      const PONTUALIDADE_POR_ALUNO = 10
+
+      if (!isOnTime && appliedDiscount > 0) {
+        // Se pago após a data de vencimento, o desconto pré-registrado não se
+        // aplica (valor cheio)
         effectiveAmount = existingCharge.amount + appliedDiscount
         appliedDiscount = 0
+      } else if (isOnTime && appliedDiscount <= 0) {
+        // Pago em dia sem desconto pré-registrado (é como as cobranças da
+        // automação nascem): aplica o desconto de pontualidade por aluno.
+        appliedDiscount = Math.min(PONTUALIDADE_POR_ALUNO, existingCharge.amount)
+        effectiveAmount = Math.max(0, existingCharge.amount - appliedDiscount)
       }
+      // isOnTime && appliedDiscount > 0: o valor pago já reflete ou mantém o desconto
     }
 
     const updated = await pb.collection('charges').update<ChargeRecord>(id, {
@@ -588,7 +598,7 @@ export const academyService = {
             date: paymentDateIso,
             payment_method: updated.payment_method || 'pix',
             status: 'confirmado',
-            notes: `Pagamento de cobrança #${id}${appliedDiscount > 0 ? ' (Desconto Família R$ 10,00 aplicado)' : ''}`,
+            notes: `Pagamento de cobrança #${id}${appliedDiscount > 0 ? ' (Desconto pontualidade R$ 10,00 aplicado)' : ''}`,
           })
         }
       } catch (err) {
