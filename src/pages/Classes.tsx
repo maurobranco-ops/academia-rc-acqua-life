@@ -45,10 +45,12 @@ import { academyService } from '@/services/academy'
 import { useRealtime } from '@/hooks/use-realtime'
 import type {
   ClassRecord,
+  ClassType,
   InstructorRecord,
   StudentRecord,
   EnrollmentRecord,
 } from '@/types/database'
+import { classTypeLabel, instructorSpecialtyLabel } from '@/types/database'
 import { useToast } from '@/hooks/use-toast'
 import { getErrorMessage } from '@/lib/pocketbase/errors'
 import { getStudentPhotoUrl } from '@/lib/studentPhoto'
@@ -170,7 +172,7 @@ export default function Classes() {
 
   // Form state
   const [formName, setFormName] = useState('')
-  const [formType, setFormType] = useState<'natacao' | 'hidroginastica' | 'funcional'>('natacao')
+  const [formType, setFormType] = useState<ClassType>('natacao')
   const [formInstructorId, setFormInstructorId] = useState('')
   const [formScheduleDays, setFormScheduleDays] = useState<string[]>(['seg', 'qua', 'sex'])
   const [formScheduleTime, setFormScheduleTime] = useState('08:00')
@@ -508,6 +510,7 @@ export default function Classes() {
             const enrolled = classEnrollmentsMap[c.id] || []
             const occupancy = Math.round((enrolled.length / (c.capacity || 1)) * 100)
             const isNatacao = c.type === 'natacao'
+            const typeLabel = classTypeLabel(c.type)
 
             return (
               <Card
@@ -524,7 +527,7 @@ export default function Classes() {
                           : 'bg-teal-50 text-teal-700 border-teal-200 text-[10px] font-bold uppercase'
                       }
                     >
-                      {isNatacao ? 'Natação' : 'Hidroginástica'}
+                      {typeLabel}
                     </Badge>
                     <CardTitle
                       onClick={() => handleOpenDetailModal(c)}
@@ -683,7 +686,7 @@ export default function Classes() {
                                 {dc.schedule_time}
                               </div>
                               <div className="text-[10px] text-[#6C757D] truncate mt-1">
-                                {dc.expand?.instructor_id?.name || 'Instrutor'}
+                                {dc.expand?.instructor_id?.name || 'Sem instrutor'}
                               </div>
                             </div>
                           )
@@ -728,16 +731,14 @@ export default function Classes() {
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <Label className="font-semibold text-[#1E2A3A]">Modalidade</Label>
-                  <Select
-                    value={formType}
-                    onValueChange={(v) => setFormType(v as 'natacao' | 'hidroginastica')}
-                  >
+                  <Select value={formType} onValueChange={(v) => setFormType(v as ClassType)}>
                     <SelectTrigger className="focus:ring-[#D4AF37]">
                       <SelectValue placeholder="Selecione" />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="natacao">Natação</SelectItem>
                       <SelectItem value="hidroginastica">Hidroginástica</SelectItem>
+                      <SelectItem value="ginastica">Ginástica</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -751,7 +752,7 @@ export default function Classes() {
                     <SelectContent>
                       {instructors.map((ins) => (
                         <SelectItem key={ins.id} value={ins.id}>
-                          {ins.name} ({ins.specialty})
+                          {ins.name} ({instructorSpecialtyLabel(ins.specialty)})
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -856,7 +857,8 @@ export default function Classes() {
                 {selectedClass?.name}
               </DialogTitle>
               <DialogDescription className="text-xs text-[#6C757D]">
-                Instrutor: {selectedClass?.expand?.instructor_id?.name || 'Geral'} • Horário:{' '}
+                {classTypeLabel(selectedClass?.type)} • Instrutor:{' '}
+                {selectedClass?.expand?.instructor_id?.name || 'Sem instrutor'} • Horário:{' '}
                 {selectedClass?.schedule_time}
               </DialogDescription>
             </div>

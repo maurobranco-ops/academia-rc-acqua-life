@@ -15,12 +15,35 @@ export interface PlanRecord extends RecordModel {
   is_active: boolean
 }
 
+/**
+ * Especialidades de instrutor. 'ginastica' substitui "Funcional" na
+ * nomenclatura da UI; os valores antigos continuam válidos em leitura
+ * (cadastros já gravados seguem carregando).
+ */
+export type InstructorSpecialty = 'natacao' | 'hidroginastica' | 'ambos' | 'ginastica'
+
 export interface InstructorRecord extends RecordModel {
   name: string
   email?: string
   phone?: string
-  specialty: 'natacao' | 'hidroginastica' | 'ambos'
+  specialty: InstructorSpecialty
   is_active: boolean
+}
+
+/** Rótulo legível da especialidade do instrutor. */
+export function instructorSpecialtyLabel(specialty: string | undefined | null): string {
+  switch (specialty) {
+    case 'natacao':
+      return 'Natação'
+    case 'hidroginastica':
+      return 'Hidroginástica'
+    case 'ginastica':
+      return 'Ginástica'
+    case 'ambos':
+      return 'Natação e Hidroginástica'
+    default:
+      return specialty || '—'
+  }
 }
 
 export interface StudentRecord extends RecordModel {
@@ -98,9 +121,15 @@ export interface StudentRecord extends RecordModel {
   }
 }
 
+/**
+ * Tipos de turma. 'ginastica' substitui "Funcional" na nomenclatura da UI;
+ * o valor antigo 'funcional' permanece no banco e é exibido como "Ginástica".
+ */
+export type ClassType = 'natacao' | 'hidroginastica' | 'funcional' | 'ginastica'
+
 export interface ClassRecord extends RecordModel {
   name: string
-  type: 'natacao' | 'hidroginastica' | 'funcional'
+  type: ClassType
   instructor_id?: string
   schedule_days: string[]
   schedule_time: string
@@ -109,6 +138,24 @@ export interface ClassRecord extends RecordModel {
   monthly_price?: number
   expand?: {
     instructor_id?: InstructorRecord
+  }
+}
+
+/**
+ * Rótulo legível do tipo da turma: 'funcional' (valor legado gravado no
+ * banco) é exibido como "Ginástica", que é seu substituto na nomenclatura.
+ */
+export function classTypeLabel(type: string | undefined | null): string {
+  switch (type) {
+    case 'natacao':
+      return 'Natação'
+    case 'hidroginastica':
+      return 'Hidroginástica'
+    case 'funcional':
+    case 'ginastica':
+      return 'Ginástica'
+    default:
+      return type || '—'
   }
 }
 

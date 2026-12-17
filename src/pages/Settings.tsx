@@ -20,6 +20,7 @@ import {
   ShieldAlert,
   Search,
   Check,
+  Dumbbell,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
@@ -45,7 +46,14 @@ import {
 } from '@/components/ui/select'
 import { academyService } from '@/services/academy'
 import { getErrorMessage } from '@/lib/pocketbase/errors'
-import type { PlanRecord, InstructorRecord } from '@/types/database'
+import type {
+  ClassRecord,
+  PlanRecord,
+  InstructorRecord,
+  InstructorSpecialty,
+} from '@/types/database'
+import { instructorSpecialtyLabel } from '@/types/database'
+import { InstructorClassesDialog } from '@/components/InstructorClassesDialog'
 import { useToast } from '@/hooks/use-toast'
 import { onlyDigits, maskCnpj, maskPhoneIntl } from '@/lib/formatters'
 import type { LucideIcon } from 'lucide-react'
@@ -168,9 +176,11 @@ export default function Settings() {
   const [instName, setInstName] = useState('')
   const [instEmail, setInstEmail] = useState('')
   const [instPhone, setInstPhone] = useState('')
-  const [instSpecialty, setInstSpecialty] = useState<'natacao' | 'hidroginastica' | 'ambos'>(
-    'ambos',
+  const [instSpecialty, setInstSpecialty] = useState<InstructorSpecialty>('ambos')
+  const [classesDialogInstructor, setClassesDialogInstructor] = useState<InstructorRecord | null>(
+    null,
   )
+  const [classes, setClasses] = useState<ClassRecord[]>([])
 
   const loadData = async () => {
     try {
@@ -192,6 +202,22 @@ export default function Settings() {
   useEffect(() => {
     loadData()
   }, [])
+
+  const loadClasses = async () => {
+    try {
+      const cData = await academyService.getClasses()
+      setClasses(cData)
+      return cData
+    } catch (err) {
+      console.error(err)
+      return undefined
+    }
+  }
+
+  const handleOpenClassesDialog = (ins: InstructorRecord) => {
+    setClassesDialogInstructor(ins)
+    void loadClasses()
+  }
 
   const handleUpdateSetting = (key: string, value: string) => {
     setSettings((prev) => ({ ...prev, [key]: value }))
@@ -404,6 +430,7 @@ export default function Settings() {
       }
       setInstructorModalOpen(false)
       loadData()
+      loadClasses()
     } catch (err) {
       console.error(err)
       toast({ title: 'Erro ao salvar instrutor', variant: 'destructive' })
@@ -1078,7 +1105,8 @@ export default function Settings() {
             <div className="min-w-0">
               <h3 className="text-base font-bold text-[#0F1B3D]">Quadro de Instrutores</h3>
               <p className="text-xs text-[#6C757D]">
-                Profissionais de natação e hidroginástica responsáveis pelas turmas.
+                Profissionais de natação, hidroginástica e ginástica responsáveis pelas turmas.
+                Toque em "Turmas" para ver e editar as turmas que cada instrutor assume.
               </p>
             </div>
             <Button
@@ -1099,7 +1127,7 @@ export default function Settings() {
                   <div className="flex items-center gap-2">
                     <p className="text-sm font-bold text-[#0F1B3D]">{ins.name}</p>
                     <Badge variant="outline" className="text-[10px] uppercase">
-                      {ins.specialty}
+                      {instructorSpecialtyLabel(ins.specialty)}
                     </Badge>
                   </div>
                   <p className="text-xs text-[#6C757D] mt-0.5">
@@ -1108,6 +1136,14 @@ export default function Settings() {
                 </div>
 
                 <div className="flex items-center gap-1">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleOpenClassesDialog(ins)}
+                    className="text-xs h-8 flex items-center gap-1.5"
+                  >
+                    <Dumbbell className="w-3.5 h-3.5" /> Turmas
+                  </Button>
                   <Button
                     variant="outline"
                     size="sm"
@@ -1373,9 +1409,7 @@ export default function Settings() {
                 <Label className="font-semibold text-[#1E2A3A]">Especialidade</Label>
                 <Select
                   value={instSpecialty}
-                  onValueChange={(v) =>
-                    setInstSpecialty(v as 'natacao' | 'hidroginastica' | 'ambos')
-                  }
+                  onValueChange={(v) => setInstSpecialty(v as InstructorSpecialty)}
                 >
                   <SelectTrigger>
                     <SelectValue />
@@ -1383,9 +1417,13 @@ export default function Settings() {
                   <SelectContent>
                     <SelectItem value="natacao">Natação</SelectItem>
                     <SelectItem value="hidroginastica">Hidroginástica</SelectItem>
+                    <SelectItem value="ginastica">Ginástica</SelectItem>
                     <SelectItem value="ambos">Ambos</SelectItem>
                   </SelectContent>
                 </Select>
+                <p className="text-[10px] text-[#6C757D]">
+                  "Ginástica" substitui a antiga especialidade "Funcional".
+                </p>
               </div>
             </div>
             <DialogFooter className="gap-2">
@@ -1408,6 +1446,19 @@ export default function Settings() {
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* ============================================================== */}
+      {/* Instructor Classes Dialog — ver/editar as turmas que o instrutor assume */}
+      {/* ============================================================== */}
+      <InstructorClassesDialog
+        open={classesDialogInstructor !== null}
+        onOpenChange={(open) => {
+          if (!open) setClassesDialogInstructor(null)
+        }}
+        instructor={classesDialogInstructor}
+        classes={classes}
+        onAfterChange={loadClasses}
+      />
     </div>
   )
 }

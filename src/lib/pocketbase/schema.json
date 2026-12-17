@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-17T13:01:46.919Z",
+  "generatedAt": "2026-12-17T13:23:20.182Z",
   "collections": [
     {
       "name": "users",
@@ -130,7 +130,7 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["natacao", "hidroginastica", "ambos"]
+          "selectValues": ["natacao", "hidroginastica", "ambos", "ginastica"]
         },
         {
           "name": "is_active",
@@ -604,7 +604,7 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["natacao", "hidroginastica", "funcional"]
+          "selectValues": ["natacao", "hidroginastica", "funcional", "ginastica"]
         },
         {
           "name": "instructor_id",
