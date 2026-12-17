@@ -466,7 +466,7 @@ export default function Charges() {
 
   // "Cobrar no WhatsApp": abre a conversa com o responsável (click-to-chat,
   // mensagem pronta com nome do aluno, valor, vencimento e PIX da academia)
-  // e registra a data/hora do envio na cobrança. Baixa é manual (Pagar Agora).
+  // e registra a data/hora do envio na cobrança. Baixa é manual (Quitar Mensalidade).
   const handleCobrarNoWhatsApp = async (charge: ChargeRecord) => {
     const student = students.find((s) => s.id === charge.student_id)
     setSendingWaId(charge.id)
@@ -548,7 +548,7 @@ export default function Charges() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <VoiceChargeControl
             students={students}
             charges={charges}
@@ -643,7 +643,7 @@ export default function Charges() {
               >
                 <CardContent className="p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
                   {/* Left Info */}
-                  <div className="space-y-1">
+                  <div className="space-y-1 min-w-0">
                     <div className="flex items-center gap-2.5 flex-wrap">
                       <span className="font-bold text-[#0F1B3D] text-base">
                         {student?.name || 'Aluno'}
@@ -759,15 +759,25 @@ export default function Charges() {
                     )}
                   </div>
 
-                  {/* Right: Actions */}
-                  <div className="flex flex-wrap items-center gap-2 pt-2 md:pt-0 border-t md:border-t-0 border-slate-100">
+                  {/* Right: Actions — grade de duas colunas */}
+                  <div className="grid grid-cols-2 gap-2 items-center w-full md:w-[300px] shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-slate-100">
+                    {charge.status !== 'paga' && charge.status !== 'cancelada' && (
+                      <Button
+                        size="sm"
+                        onClick={() => handleMarkAsPaid(charge.id)}
+                        className="w-full justify-center h-8 text-xs font-bold bg-[#17A2B8] hover:bg-[#138496] text-white rounded-lg flex items-center gap-1.5"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Quitar Mensalidade
+                      </Button>
+                    )}
+
                     <Button
                       size="sm"
                       variant="outline"
                       disabled={sendingWaId === charge.id}
                       onClick={() => handleCobrarNoWhatsApp(charge)}
                       title="Abrir a conversa do WhatsApp com o responsável, com a mensagem pronta (valor, vencimento e PIX)"
-                      className="h-8 text-xs font-semibold text-emerald-700 border-emerald-200 hover:bg-emerald-50 rounded-lg flex items-center gap-1.5"
+                      className="w-full justify-center h-8 text-xs font-semibold text-emerald-700 border-emerald-200 hover:bg-emerald-50 rounded-lg flex items-center gap-1.5"
                     >
                       {sendingWaId === charge.id ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -777,23 +787,13 @@ export default function Charges() {
                       Cobrar no WhatsApp
                     </Button>
 
-                    {charge.status !== 'paga' && charge.status !== 'cancelada' && (
-                      <Button
-                        size="sm"
-                        onClick={() => handleMarkAsPaid(charge.id)}
-                        className="h-8 text-xs font-bold bg-[#17A2B8] hover:bg-[#138496] text-white rounded-lg flex items-center gap-1.5"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5" /> Pagar Agora
-                      </Button>
-                    )}
-
                     {/* Botão de Cancelar Cobrança dedicado para cobranças em aberto */}
                     {charge.status === 'em_aberto' && (
                       <Button
                         size="sm"
                         variant="outline"
                         onClick={() => handleOpenCancelModal(charge)}
-                        className="h-8 text-xs font-semibold text-rose-700 border-rose-200 hover:bg-rose-50 rounded-lg flex items-center gap-1.5"
+                        className="w-full justify-center h-8 text-xs font-semibold text-rose-700 border-rose-200 hover:bg-rose-50 rounded-lg flex items-center gap-1.5"
                       >
                         <Ban className="w-3.5 h-3.5 text-rose-600" /> Cancelar
                       </Button>
@@ -802,7 +802,12 @@ export default function Charges() {
                     {/* Context menu for refunds and extra actions */}
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          aria-label="Mais ações da cobrança"
+                          className="h-8 w-full justify-center p-0"
+                        >
                           <span className="text-slate-400 font-bold">•••</span>
                         </Button>
                       </DropdownMenuTrigger>

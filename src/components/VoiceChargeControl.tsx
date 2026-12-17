@@ -118,6 +118,8 @@ export function VoiceChargeControl({
 
   const { supported, listening, toggle, interimText, errorMsg } = useVoiceCommand(handleTranscript)
 
+  const voiceStatusText = errorMsg || feedback || (listening ? 'Fale o comando…' : '')
+
   if (!supported) {
     return (
       <div className="flex flex-col gap-1">
@@ -161,9 +163,13 @@ export function VoiceChargeControl({
           </span>
         )}
       </div>
-      <p role="status" className="text-xs text-[#6C757D] min-h-[16px] max-w-[420px]">
-        {errorMsg || feedback || (listening ? 'Fale o comando…' : '')}
-      </p>
+      {/* Quando ocioso (sem erro/feedback), não renderiza nada: mantém os botões
+          na MESMA altura/linha do título do cabeçalho da página */}
+      {voiceStatusText && (
+        <p role="status" className="text-xs text-[#6C757D] min-h-[16px] max-w-[420px]">
+          {voiceStatusText}
+        </p>
+      )}
 
       {/* Escolha do aluno quando o nome falado é ambíguo (nunca seleciona sozinho) */}
       <Dialog
