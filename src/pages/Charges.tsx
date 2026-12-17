@@ -726,39 +726,6 @@ export default function Charges() {
                       : null}
                   </div>
 
-                  {/* WhatsApp Status Badge & Information */}
-                  <div className="flex flex-col md:items-end justify-center min-w-[150px]">
-                    {charge.whatsapp_sent ? (
-                      <div className="flex items-center gap-1.5 text-xs text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200 shadow-2xs">
-                        <MessageCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        <span className="font-semibold">Cobrança enviada</span>
-                        {charge.whatsapp_sent_at && (
-                          <span className="text-[10px] text-emerald-600 ml-1 font-medium">
-                            em {formatWhatsAppSentStamp(charge.whatsapp_sent_at)}
-                          </span>
-                        )}
-                      </div>
-                    ) : charge.whatsapp_status === 'sem_telefone' ? (
-                      <div
-                        className="flex items-center gap-1.5 text-xs text-amber-700 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200"
-                        title="Aluno ou responsável sem telefone cadastrado. Atualize o cadastro para cobrar pelo WhatsApp."
-                      >
-                        <PhoneOff className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                        <span className="font-semibold">Sem telefone</span>
-                      </div>
-                    ) : (
-                      <div className="flex items-center gap-1.5 text-xs text-slate-500 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200">
-                        <MessageCircle className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                        <span>Envio pendente</span>
-                      </div>
-                    )}
-                    {charge.whatsapp_phone && (
-                      <span className="text-[10px] text-slate-400 mt-0.5 font-mono">
-                        {charge.whatsapp_phone}
-                      </span>
-                    )}
-                  </div>
-
                   {/* Right: Actions — grade de duas colunas */}
                   <div className="grid grid-cols-2 gap-2 items-center w-full md:w-[300px] shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-slate-100">
                     {charge.status !== 'paga' && charge.status !== 'cancelada' && (
@@ -837,6 +804,39 @@ export default function Charges() {
                         )}
                       </DropdownMenuContent>
                     </DropdownMenu>
+
+                    {/* Badge de status do WhatsApp — linha própria, ocupando as duas colunas */}
+                    <div className="col-span-2 flex flex-col items-center gap-0.5">
+                      {charge.whatsapp_sent ? (
+                        <div className="flex items-center gap-1.5 text-xs text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200 shadow-2xs">
+                          <MessageCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          <span className="font-semibold">Cobrança enviada</span>
+                          {charge.whatsapp_sent_at && (
+                            <span className="text-[10px] text-emerald-600 ml-1 font-medium">
+                              em {formatWhatsAppSentStamp(charge.whatsapp_sent_at)}
+                            </span>
+                          )}
+                        </div>
+                      ) : charge.whatsapp_status === 'sem_telefone' ? (
+                        <div
+                          className="flex items-center gap-1.5 text-xs text-amber-700 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200"
+                          title="Aluno ou responsável sem telefone cadastrado. Atualize o cadastro para cobrar pelo WhatsApp."
+                        >
+                          <PhoneOff className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                          <span className="font-semibold">Sem telefone</span>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-1.5 text-xs text-slate-500 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200">
+                          <MessageCircle className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          <span>Envio pendente</span>
+                        </div>
+                      )}
+                      {charge.whatsapp_phone && (
+                        <span className="text-[10px] text-slate-400 font-mono">
+                          {charge.whatsapp_phone}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </CardContent>
               </Card>
