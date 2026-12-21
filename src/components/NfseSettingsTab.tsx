@@ -41,11 +41,12 @@ export type NfseEnvironment = 'homologacao' | 'producao'
 interface FocusTestResult {
   success: boolean
   environment: string
-  environment_label: string
-  token_source: string
-  endpoint: string
-  http_status: number
-  message: string
+  environment_label?: string
+  token_source?: string
+  endpoint?: string
+  /** Pode chegar NaN/undefined de versões antigas do hook — sempre sanitizar. */
+  http_status?: number
+  message?: string
 }
 
 interface NfseSettingsTabProps {
@@ -154,6 +155,18 @@ export function NfseSettingsTab({ settings, onUpdateSetting, onReload }: NfseSet
 
   const hasSavedToken = savedToken !== ''
   const savedEnv = (settings[NFSE_SETTINGS.environment] as NfseEnvironment) || 'homologacao'
+
+  // Defesa extra no cliente: mesmo que uma versão antiga/quebrada do hook devolva
+  // label ausente ou http_status NaN, a tela NUNCA exibe "undefined" nem "NaN".
+  const safeStatusLabel = (testResult?.environment_label || '').trim() || 'Homologação'
+  const safeHttpStatus =
+    typeof testResult?.http_status === 'number' &&
+    !isNaN(testResult.http_status) &&
+    testResult.http_status > 0
+      ? Math.floor(testResult.http_status)
+      : 0
+  const safeMessage = (testResult?.message || '').trim() || 'A Focus NFe não retornou uma mensagem.'
+  const safeEndpoint = (testResult?.endpoint || '').trim()
 
   return (
     <Card className="bg-white border-[#E0E4EA] rounded-xl shadow-xs">
@@ -334,13 +347,13 @@ export function NfseSettingsTab({ settings, onUpdateSetting, onReload }: NfseSet
                 <XCircle className="w-4 h-4" />
               )}
               {testResult.success
-                ? `Conexão OK — ambiente de ${testResult.environment_label}`
-                : `Falha na conexão — ambiente de ${testResult.environment_label}`}
+                ? `Conexão OK — ambiente de ${safeStatusLabel}`
+                : `Falha na conexão — ambiente de ${safeStatusLabel}`}
             </p>
-            <p className="text-[11px] mt-1">{testResult.message}</p>
+            <p className="text-[11px] mt-1">{safeMessage}</p>
             <p className="text-[10px] mt-1 opacity-70">
-              Endpoint consultado pelo servidor: {testResult.endpoint}
-              {testResult.http_status > 0 ? ` (HTTP ${testResult.http_status})` : ''}
+              {safeEndpoint !== '' ? `Endpoint consultado pelo servidor: ${safeEndpoint}` : null}
+              {safeHttpStatus > 0 ? ` (HTTP ${safeHttpStatus})` : ''}
             </p>
           </div>
         )}
