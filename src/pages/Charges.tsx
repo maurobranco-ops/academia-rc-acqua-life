@@ -13,6 +13,8 @@ import {
   AlertTriangle,
   PhoneOff,
   MessageCircle,
+  FileText,
+  ReceiptText,
 } from 'lucide-react'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { getStudentPhotoUrl, normalizeName } from '@/lib/studentPhoto'
@@ -119,6 +121,10 @@ export default function Charges() {
   const [payDate, setPayDate] = useState(() => new Date().toISOString().substring(0, 10))
   const [payMethod, setPayMethod] = useState<'especie' | 'pix' | 'cartao' | ''>('')
   const [liquidating, setLiquidating] = useState(false)
+  // NFS-e no diálogo de quitação: só perguntado quando a forma é espécie
+  // (a automação emite sozinha para Pix/Cartão). Padrão: Não.
+  const [payEmitNfse, setPayEmitNfse] = useState<'nao' | 'sim'>('nao')
+  const [reemittingNfseId, setReemittingNfseId] = useState<string | null>(null)
 
   // Cancel charge modal state
   const [cancelModalOpen, setCancelModalOpen] = useState(false)
@@ -314,6 +320,7 @@ export default function Charges() {
     setSelectedChargeToPay(charge)
     setPayDate(new Date().toISOString().substring(0, 10))
     setPayMethod('')
+    setPayEmitNfse('nao')
     setPayModalOpen(true)
   }
 
@@ -326,6 +333,7 @@ export default function Charges() {
     setSelectedChargeToPay(charge)
     setPayDate(new Date().toISOString().substring(0, 10))
     setPayMethod(method)
+    setPayEmitNfse('nao')
     setPayModalOpen(true)
   }
 

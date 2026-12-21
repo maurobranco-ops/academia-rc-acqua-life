@@ -519,6 +519,10 @@ export const academyService = {
     status: 'em_aberto' | 'paga' | 'vencida' | 'cancelada',
     paidDate?: string,
     paidMethod?: 'especie' | 'pix' | 'cartao',
+    // Campos extras gravados junto da liquidação — usado pelo fluxo "Deseja
+    // emitir a NFS-e?" do diálogo de quitação em espécie (nfse_status:
+    // 'pendente' faz o hook nfse_emit.js emitir a nota pela Focus NFe).
+    extraFields?: Partial<Pick<ChargeRecord, 'nfse_status' | 'nfse_erro' | 'nfse_message'>>,
   ): Promise<ChargeRecord> {
     const existingCharge = await pb.collection('charges').getOne<ChargeRecord>(id, {
       expand: 'student_id',
@@ -572,6 +576,7 @@ export const academyService = {
             paid_method: paidMethod || 'especie',
           }
         : {}),
+      ...(extraFields || {}),
     })
 
     // If set to paga or cancelada, also find and update payment
