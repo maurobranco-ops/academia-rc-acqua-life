@@ -26,6 +26,11 @@ import { academyService } from '@/services/academy'
 import { getErrorMessage } from '@/lib/pocketbase/errors'
 import { useToast } from '@/hooks/use-toast'
 
+/** Só dígitos (usado ao salvar CNPJ/IM/código município sem máscara). */
+function onlyDigitsNfse(raw: string): string {
+  return String(raw || '').replace(/\D/g, '')
+}
+
 /** Chaves de settings usadas pela aba NFS-e (coleção settings, key/value). */
 export const NFSE_SETTINGS = {
   environment: 'nfse_ambiente',
@@ -34,7 +39,45 @@ export const NFSE_SETTINGS = {
   razaoSocial: 'nfse_prestador_razao_social',
   cnae: 'nfse_prestador_cnae',
   regimeTributario: 'nfse_prestador_regime_tributario',
+  // Dados que a Focus NFe pede no cadastro do emitente — lidos PELO MESMO
+  // NOME pelo hook de emissão (pocketbase/hooks/nfse_emit.js). Não renomear.
+  cnpj: 'nfse_prestador_cnpj',
+  inscricaoMunicipal: 'nfse_prestador_inscricao_municipal',
+  codigoMunicipio: 'nfse_prestador_codigo_municipio',
+  itemListaServico: 'nfse_prestador_item_lista_servico',
 } as const
+
+/** Máscara pt-BR de CNPJ: 00.000.000/0000-00 (só dígitos, máx. 14). */
+export function maskCnpjNfse(raw: string): string {
+  const d = raw.replace(/\D/g, '').slice(0, 14)
+  let out = d
+  if (d.length > 2) out = d.slice(0, 2) + '.' + d.slice(2)
+  if (d.length > 5) out = d.slice(0, 2) + '.' + d.slice(2, 5) + '.' + d.slice(5)
+  if (d.length > 8)
+    out = d.slice(0, 2) + '.' + d.slice(2, 5) + '.' + d.slice(5, 8) + '/' + d.slice(8)
+  if (d.length > 12)
+    out =
+      d.slice(0, 2) +
+      '.' +
+      d.slice(2, 5) +
+      '.' +
+      d.slice(5, 8) +
+      '/' +
+      d.slice(8, 12) +
+      '-' +
+      d.slice(12)
+  return out
+}
+
+/** Item da lista de serviços (LC 116): dígitos + pontos, ex.: 1.03. */
+export function normalizeItemListaServico(raw: string): string {
+  return raw.replace(/[^0-9.]/g, '').slice(0, 10)
+}
+
+/** Código IBGE do município: exatamente 7 dígitos (Bayeux-PB = 2501707). */
+export function normalizeCodigoMunicipio(raw: string): string {
+  return raw.replace(/\D/g, '').slice(0, 7)
+}
 
 export type NfseEnvironment = 'homologacao' | 'producao'
 
@@ -102,6 +145,18 @@ export function NfseSettingsTab({ settings, onUpdateSetting, onReload }: NfseSet
           NFSE_SETTINGS.regimeTributario,
           settings[NFSE_SETTINGS.regimeTributario] || 'simples_nacional',
         ],
+        // Dados do emitente que a Focus NFe pede no cadastro (espelham o painel
+        // da Focus): o hook de emissão lê exatamente estas chaves.
+        [NFSE_SETTINGS.cnpj, onlyDigitsNfse(settings[NFSE_SETTINGS.cnpj] || '')],
+        [
+          NFSE_SETTINGS.inscricaoMunicipal,
+          onlyDigitsNfse(settings[NFSE_SETTINGS.inscricaoMunicipal] || ''),
+        ],
+        [
+          NFSE_SETTINGS.codigoMunicipio,
+          onlyDigitsNfse(settings[NFSE_SETTINGS.codigoMunicipio] || ''),
+        ],
+        [NFSE_SETTINGS.itemListaServico, (settings[NFSE_SETTINGS.itemListaServico] || '').trim()],
       ]
       // Token: grava só se o usuário colou algo novo; vazio no campo não apaga o salvo.
       if (tokenDraft.trim() !== '') {
@@ -281,6 +336,81 @@ export function NfseSettingsTab({ settings, onUpdateSetting, onReload }: NfseSet
             />
             <p className="text-[11px] text-[#6C757D]">
               Apenas números (7 dígitos). Ex.: 9313-1/00 — atividades de fitness.
+            </p>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="nfse-cnpj" className="font-semibold text-[#1E2A3A]">
+              CNPJ do Prestador
+            </Label>
+            <Input
+              id="nfse-cnpj"
+              value={maskCnpjNfse(settings[NFSE_SETTINGS.cnpj] || '')}
+              onChange={(e) => onUpdateSetting(NFSE_SETTINGS.cnpj, e.target.value)}
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder="00.000.000/0000-00"
+              className="focus-visible:ring-[#D4AF37]"
+            />
+            <p className="text-[11px] text-[#6C757D]">
+              CNPJ da academia (emitente) — igual ao cadastrado no painel da Focus NFe.
+            </p>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="nfse-im" className="font-semibold text-[#1E2A3A]">
+              Inscrição Municipal
+            </Label>
+            <Input
+              id="nfse-im"
+              value={settings[NFSE_SETTINGS.inscricaoMunicipal] || ''}
+              onChange={(e) => onUpdateSetting(NFSE_SETTINGS.inscricaoMunicipal, e.target.value)}
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder="Inscrição Municipal do emitente"
+              className="focus-visible:ring-[#D4AF37]"
+            />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="nfse-cod-municipio" className="font-semibold text-[#1E2A3A]">
+              Código do Município (IBGE)
+            </Label>
+            <Input
+              id="nfse-cod-municipio"
+              value={settings[NFSE_SETTINGS.codigoMunicipio] || ''}
+              onChange={(e) =>
+                onUpdateSetting(
+                  NFSE_SETTINGS.codigoMunicipio,
+                  normalizeCodigoMunicipio(e.target.value),
+                )
+              }
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder="2501707 (Bayeux-PB)"
+              className="focus-visible:ring-[#D4AF37]"
+            />
+            <p className="text-[11px] text-[#6C757D]">
+              Código IBGE de 7 dígitos do município do prestador. Bayeux-PB = 2501707.
+            </p>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="nfse-item-lista" className="font-semibold text-[#1E2A3A]">
+              Item da Lista de Serviços (LC 116)
+            </Label>
+            <Input
+              id="nfse-item-lista"
+              value={settings[NFSE_SETTINGS.itemListaServico] || ''}
+              onChange={(e) =>
+                onUpdateSetting(
+                  NFSE_SETTINGS.itemListaServico,
+                  normalizeItemListaServico(e.target.value),
+                )
+              }
+              inputMode="decimal"
+              autoComplete="off"
+              placeholder="Ex.: 1.03 (natação/academias)"
+              className="focus-visible:ring-[#D4AF37]"
+            />
+            <p className="text-[11px] text-[#6C757D]">
+              Item da Lei Complementar 116/2003. Academias/natação costumam usar 1.03.
             </p>
           </div>
           <div className="space-y-1">

@@ -188,6 +188,23 @@ export interface ChargeRecord extends RecordModel {
   whatsapp_status?: 'enviado' | 'falha' | 'sem_telefone' | 'pendente' | string
   whatsapp_error?: string
   whatsapp_phone?: string
+  // Campos da NFS-e (migration 1733000003 — emissão na quitação, Focus NFe).
+  // Gravados pelo hook nfse_emit.js; nfse_status vazio = sem nota solicitada.
+  nfse_status?:
+    | 'pendente'
+    | 'pendente_credenciais'
+    | 'enviando'
+    | 'emitida'
+    | 'erro'
+    | 'nao_solicitada'
+    | ''
+  nfse_number?: string
+  nfse_rps?: string
+  nfse_data_emissao?: string
+  nfse_codigo_verificador?: string
+  nfse_erro?: string
+  nfse_message?: string
+  nfse_pdf_url?: string
   expand?: {
     student_id?: StudentRecord
   }

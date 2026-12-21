@@ -789,6 +789,35 @@ export const academyService = {
     return data
   },
 
+  /**
+   * POST /backend/v1/nfse/reemitir/{id} (hook nfse_emit.js)
+   * Reemite a NFS-e de uma cobrança QUITADA com nota pendente/erro/não
+   * solicitada (mesmo ref na Focus — nunca gera nota duplicada). Devolve o
+   * status resultante; sucesso=false chega com HTTP 200 + message legível.
+   */
+  async reemitirNfse(chargeId: string): Promise<{
+    success: boolean
+    nfse_status?: string
+    numero?: string
+    rps?: string
+    codigo_verificador?: string
+    data_emissao?: string
+    pdf_url?: string
+    message: string
+  }> {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+    if (pb.authStore.token) headers.Authorization = `Bearer ${pb.authStore.token}`
+    const response = await fetch(
+      `${pb.baseUrl}/backend/v1/nfse/reemitir/${encodeURIComponent(chargeId)}`,
+      { method: 'POST', headers },
+    )
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok) {
+      throw new Error(data.message || `Erro HTTP ${response.status} ao reemitir a NFS-e`)
+    }
+    return data
+  },
+
   // ============================================================
   // Autocadastro do aluno por link seguro (sem login)
   // Rotas servidas pelo hook pocketbase/hooks/student_update_link.js
