@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-21T02:01:48.263Z",
+  "generatedAt": "2026-12-21T02:27:28.332Z",
   "collections": [
     {
       "name": "users",
@@ -856,13 +856,6 @@
           "selectValues": ["especie", "pix", "cartao"]
         },
         {
-          "name": "nfse_status",
-          "type": "select",
-          "required": false,
-          "system": false,
-          "selectValues": ["pendente", "pendente_credenciais", "enviando", "emitida", "erro"]
-        },
-        {
           "name": "nfse_number",
           "type": "text",
           "required": false,
@@ -876,6 +869,44 @@
         },
         {
           "name": "nfse_message",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "nfse_status",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": [
+            "pendente",
+            "pendente_credenciais",
+            "enviando",
+            "emitida",
+            "erro",
+            "nao_solicitada"
+          ]
+        },
+        {
+          "name": "nfse_rps",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "nfse_data_emissao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "nfse_codigo_verificador",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "nfse_erro",
           "type": "text",
           "required": false,
           "system": false
