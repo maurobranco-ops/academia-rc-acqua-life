@@ -292,6 +292,9 @@ onRecordUpdate((e) => {
   // ==== montagem do corpo (formato v2 da Focus NFe) ========================
   var payload = {
     data_emissao: new Date().toISOString().substring(0, 10),
+    // indDest (obrigatório no XSD nacional desde 24/11/2026): '0' = o
+    // destinatário é o próprio tomador (emitimos para o responsável que paga).
+    indicador_destinatario: '0',
     prestador: {
       cnpj: prestadorCnpj,
     },
@@ -711,6 +714,9 @@ routerAdd('POST', '/backend/v1/nfse/reemitir/{id}', (e) => {
     // ==== corpo da nota (formato v2 da Focus NFe) ===========================
     var payload = {
       data_emissao: new Date().toISOString().substring(0, 10),
+      // indDest (obrigatório no XSD nacional desde 24/11/2026): '0' = o
+      // destinatário é o próprio tomador (emitimos para o responsável que paga).
+      indicador_destinatario: '0',
       prestador: {
         cnpj: prestadorCnpj,
       },
