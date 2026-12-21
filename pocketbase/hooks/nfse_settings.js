@@ -5,7 +5,17 @@
 // (NFS-e)" de /configuracoes).
 //
 //   • LÊ o token dos settings (nunca o devolve) e chama a Focus NFe DO SERVIDOR:
-//       - com token: GET {base}/v2/empresas com Basic Auth (usuário = token, senha vazia).
+//       - com token, em HOMOLOGAÇÃO: GET {base}/v2/nfse/{referencia-inexistente}
+//         com Basic Auth (usuário = token, senha vazia). Em homologação a rota
+//         /v2/empresas NÃO existe (só há em produção) e respondia "Not Found"
+//         mesmo com token válido. Interpretação:
+//           401 → token RECUSADO (inválido/outro ambiente);
+//           404 COM corpo JSON (ex. {"codigo":"registro_nao_encontrado"}) → o
+//                servidor AUTENTICOU o token (a referência é que não existe)
+//                → conexão OK;
+//           outro status → erro legível com status + corpo.
+//       - com token, em PRODUÇÃO: GET https://api.focusnfe.com.br/v2/empresas
+//         (base correta conforme a doc — NÃO focusnfe.com.br).
 //         200 → token aceito; 401 → token recusado; outro status → erro legível.
 //       - sem token: GET {base}/v2/ceps?codigo_ibge=2508509&logradouro=Centro
 //         (Bayeux-PB) — endpoint público de leitura, só para confirmar que a
@@ -190,8 +200,13 @@ routerAdd('GET', '/backend/v1/nfse/test-connection', (e) => {
       return e.json(200, result)
     }
 
-    // ==== teste real: GET /v2/empresas com Basic Auth (usuário = token, senha vazia)
-    result.endpoint = baseUrl + '/v2/empresas'
+    // ==== teste real ====
+    // HOMOLOGAÇÃO: /v2/empresas não existe lá — valida o token com uma
+    // referência de NFS-e que não existe (404 com JSON = autenticou).
+    // PRODUÇÃO: GET /v2/empresas na base correta api.focusnfe.com.br.
+    var testPath =
+      environment === 'producao' ? '/v2/empresas' : '/v2/nfse/teste-conexao-inexistente'
+    result.endpoint = baseUrl + testPath
     // Basic Auth do JSVM: btoa não existe no goja — monta o Base64 manualmente.
     const base64chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
     function base64Encode(input) {
@@ -228,12 +243,31 @@ routerAdd('GET', '/backend/v1/nfse/test-connection', (e) => {
       })
       result.http_status = sanitizeStatus(resp ? resp.status : 0)
       const focusDetail = focusResponseToMessage(result.http_status, resp ? resp.raw : '')
+      // Corpo JSON? Em homologação, 404 COM corpo JSON significa que o servidor
+      // autenticou o token (a referência consultada é que não existe).
+      var rawBody = resp && resp.raw ? String(resp.raw) : ''
+      var parsedBody = null
+      try {
+        parsedBody = JSON.parse(rawBody)
+      } catch (errParse) {
+        parsedBody = null
+      }
+      var hasJsonBody = parsedBody !== null && typeof parsedBody === 'object'
       if (result.http_status === 200) {
         result.success = true
         result.message =
           'Token aceito pela Focus NFe no ambiente de ' +
           envLabel +
-          ' (GET /v2/empresas respondeu 200).'
+          ' (GET ' +
+          testPath +
+          ' respondeu 200).'
+      } else if (environment === 'homologacao' && result.http_status === 404 && hasJsonBody) {
+        // O servidor da Focus aceitou a autenticação — o token é VÁLIDO; o 404
+        // é só da referência inexistente consultada para o teste.
+        result.success = true
+        result.message =
+          'Conexão OK com a Focus NFe no ambiente de Homologação (token aceito).' +
+          (focusDetail !== '' ? ' Detalhe da Focus: ' + focusDetail : '')
       } else if (result.http_status === 401) {
         result.message =
           'Token RECUSADO pela Focus NFe (401): token inválido, sem permissão ou de outro ' +
