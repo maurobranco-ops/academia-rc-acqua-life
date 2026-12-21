@@ -755,6 +755,41 @@ export const academyService = {
   },
 
   // ============================================================
+  // NFS-e (Focus NFe) — configuração e teste de conexão
+  // ============================================================
+
+  /**
+   * GET /backend/v1/nfse/test-connection (hook nfse_settings.js)
+   * Testa o token da Focus NFe NO SERVIDOR (o token nunca trafega para outros
+   * destinos nem é exposto na resposta). Com `token` informado, testa o valor
+   * colado ainda não salvo; sem, lê o token salvo nos settings do ambiente.
+   */
+  async testNfseConnection(params?: {
+    environment?: 'homologacao' | 'producao'
+    token?: string
+  }): Promise<{
+    success: boolean
+    environment: string
+    environment_label: string
+    token_source: string
+    endpoint: string
+    http_status: number
+    message: string
+  }> {
+    const url = new URL(`${pb.baseUrl}/backend/v1/nfse/test-connection`)
+    if (params?.environment) url.searchParams.set('environment', params.environment)
+    if (params?.token) url.searchParams.set('token', params.token)
+    const headers: Record<string, string> = {}
+    if (pb.authStore.token) headers.Authorization = `Bearer ${pb.authStore.token}`
+    const response = await fetch(url.toString(), { method: 'GET', headers })
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok) {
+      throw new Error(data.message || `Erro HTTP ${response.status} ao testar a conexão`)
+    }
+    return data
+  },
+
+  // ============================================================
   // Autocadastro do aluno por link seguro (sem login)
   // Rotas servidas pelo hook pocketbase/hooks/student_update_link.js
   // ============================================================

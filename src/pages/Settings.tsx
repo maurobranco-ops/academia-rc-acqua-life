@@ -21,6 +21,7 @@ import {
   Search,
   Check,
   Dumbbell,
+  FileText,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
@@ -54,6 +55,7 @@ import type {
 } from '@/types/database'
 import { instructorSpecialtyLabel } from '@/types/database'
 import { InstructorClassesDialog } from '@/components/InstructorClassesDialog'
+import { NfseSettingsTab } from '@/components/NfseSettingsTab'
 import { useToast } from '@/hooks/use-toast'
 import { onlyDigits, maskCnpj, maskPhoneIntl } from '@/lib/formatters'
 import type { LucideIcon } from 'lucide-react'
@@ -72,6 +74,7 @@ const SETTINGS_TABS: Array<{
   { value: 'planos', label: 'Planos e Mensalidades', icon: BookmarkCheck },
   { value: 'cobranca_automatica', label: 'Cobrança Automática', icon: RotateCw },
   { value: 'instrutores', label: 'Instrutores', icon: UserCheck },
+  { value: 'nfse', label: 'Nota Fiscal (NFS-e)', icon: FileText },
   { value: 'notificacoes', label: 'Notificações', icon: Bell },
   {
     value: 'limpeza_dados',
@@ -1223,6 +1226,19 @@ export default function Settings() {
             </CardContent>
           </Card>
           <BirthdayMessageSettings />
+        </TabsContent>
+
+        {/* ============================================================ */}
+        {/* TAB: NOTA FISCAL (NFS-e) — configuração da Focus NFe */}
+        {/* ============================================================ */}
+        <TabsContent value="nfse">
+          <NfseSettingsTab
+            settings={settings}
+            onUpdateSetting={handleUpdateSetting}
+            onReload={async () => {
+              await loadData()
+            }}
+          />
         </TabsContent>
       </Tabs>
 
