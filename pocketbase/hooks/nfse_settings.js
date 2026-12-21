@@ -174,7 +174,7 @@ routerAdd('GET', '/backend/v1/nfse/test-connection', (e) => {
           body: JSON.stringify({}),
           timeout: 15000,
         })
-        result.http_status = sanitizeStatus(resp ? resp.status : 0)
+        result.http_status = sanitizeStatus(resp ? resp.statusCode : 0)
         if (result.http_status === 200) {
           result.success = true
           result.message =
@@ -241,7 +241,7 @@ routerAdd('GET', '/backend/v1/nfse/test-connection', (e) => {
         body: JSON.stringify({}),
         timeout: 15000,
       })
-      result.http_status = sanitizeStatus(resp ? resp.status : 0)
+      result.http_status = sanitizeStatus(resp ? resp.statusCode : 0)
       const focusDetail = focusResponseToMessage(result.http_status, resp ? resp.raw : '')
       // Corpo JSON? Em homologação, 404 COM corpo JSON significa que o servidor
       // autenticou o token (a referência consultada é que não existe).
