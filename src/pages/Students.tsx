@@ -86,6 +86,7 @@ import { MatriculaExamsSection, MatriculaHealthSection } from '@/components/Matr
 import { PrintableFichaDialog, studentToPrintable } from '@/components/PrintableFicha'
 import { FichaPendenteBadge } from '@/components/FichaPendenteBadge'
 import { StudentUpdatesDialog } from '@/components/StudentUpdatesDialog'
+import PublicEnrollLinkDialog from '@/components/PublicEnrollLinkDialog'
 
 // Rota de retorno à ficha do aluno após a edição aberta a partir do detalhe.
 // O botão "Voltar para Turma" da ficha é derivado dos dados de matrícula do aluno
@@ -95,7 +96,7 @@ const buildDetailReturnPath = (studentId?: string | null): string =>
 
 export default function Students() {
   const navigate = useNavigate()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const { toast } = useToast()
 
   const [students, setStudents] = useState<StudentRecord[]>([])
@@ -114,6 +115,8 @@ export default function Students() {
 
   // Modal states
   const [studentModalOpen, setStudentModalOpen] = useState(false)
+  // Diálogo "Novo Aluno" com o link público de matrícula (copiar / WhatsApp)
+  const [enrollLinkOpen, setEnrollLinkOpen] = useState(false)
   const [selectedStudent, setSelectedStudent] = useState<StudentRecord | null>(null)
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
   const [deleteBlockedReason, setDeleteBlockedReason] = useState<string | null>(null)
@@ -313,7 +316,12 @@ export default function Students() {
 
   useEffect(() => {
     if (searchParams.get('novo') === '1') {
-      handleOpenCreateModal()
+      // "Novo Aluno" agora abre o diálogo do link público de matrícula —
+      // o cadastro interno passa a ser feito pela conferência da ficha em
+      // /matriculas (mesmo fluxo do 0.0.59).
+      setEnrollLinkOpen(true)
+      searchParams.delete('novo')
+      setSearchParams(searchParams, { replace: true })
     } else {
       const editId = searchParams.get('editar')
       if (editId && students.length > 0) {
@@ -1021,7 +1029,7 @@ export default function Students() {
           </Button>
 
           <Button
-            onClick={handleOpenCreateModal}
+            onClick={() => setEnrollLinkOpen(true)}
             className="bg-[#D4AF37] hover:bg-[#B8953A] text-[#0F1B3D] font-bold shadow-md text-xs h-10 px-4 rounded-xl flex items-center gap-2"
           >
             <Plus className="w-4 h-4" /> Novo Aluno
@@ -1037,6 +1045,9 @@ export default function Students() {
         loading={updatesLoading}
         onReload={loadUpdatedStudents}
       />
+
+      {/* Diálogo "Novo Aluno": link público de matrícula (copiar / WhatsApp) */}
+      <PublicEnrollLinkDialog open={enrollLinkOpen} onOpenChange={setEnrollLinkOpen} />
 
       {viewMode === 'familia' && (
         /* ============================================================== */

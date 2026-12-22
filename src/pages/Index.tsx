@@ -19,6 +19,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { academyService } from '@/services/academy'
+import PublicEnrollLinkDialog from '@/components/PublicEnrollLinkDialog'
 import { useRealtime } from '@/hooks/use-realtime'
 import { getStudentPhotoUrl } from '@/lib/studentPhoto'
 import { formatDateBR, readDateParts } from '@/lib/dates'
@@ -41,6 +42,8 @@ export default function Index() {
   const [students, setStudents] = useState<StudentRecord[]>([])
   const [classes, setClasses] = useState<ClassRecord[]>([])
   const [transactions, setTransactions] = useState<TransactionRecord[]>([])
+  // Diálogo de link público de matrícula (atalho "Novo Aluno" do painel)
+  const [enrollLinkOpen, setEnrollLinkOpen] = useState(false)
 
   const loadData = async () => {
     try {
@@ -233,7 +236,10 @@ export default function Index() {
 
         <Button
           variant="outline"
-          onClick={() => navigate('/alunos?novo=1')}
+          onClick={() => {
+            setEnrollLinkOpen(true)
+            navigate('/alunos?novo=1')
+          }}
           className="h-auto py-3 px-4 flex items-center justify-start gap-3 bg-white hover:border-[#D4AF37] hover:shadow-md transition group border-[#E0E4EA] rounded-xl"
         >
           <div className="p-2 rounded-lg bg-amber-50 text-amber-700 group-hover:bg-[#D4AF37] group-hover:text-[#0F1B3D] transition">
@@ -668,6 +674,9 @@ export default function Index() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Diálogo "Novo Aluno": link público de matrícula (copiar / WhatsApp) */}
+      <PublicEnrollLinkDialog open={enrollLinkOpen} onOpenChange={setEnrollLinkOpen} />
     </div>
   )
 }

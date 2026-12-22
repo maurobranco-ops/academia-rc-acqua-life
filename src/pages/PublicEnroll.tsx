@@ -390,7 +390,8 @@ export default function PublicEnroll() {
     if (!address.uf.trim()) next.uf = 'Informe a UF.'
 
     if (activities.length === 0)
-      next.activities = 'Marque ao menos uma atividade pretendida (Natação e/ou Hidroginástica).'
+      next.activities =
+        'Marque ao menos uma atividade pretendida (Natação, Hidroginástica e/ou Funcional).'
     if (!dueDay) next.due_day = 'Escolha o dia de vencimento da mensalidade (5, 10, 15, 20 ou 25).'
     if (address.cep && onlyDigits(address.cep).length !== 8)
       next.cep = 'CEP incompleto (8 dígitos).'
@@ -806,7 +807,7 @@ export default function PublicEnroll() {
               ))}
             </div>
             <p className="text-[10px] text-slate-500">
-              Marque uma ou as duas — Natação e Hidroginástica.
+              Marque uma ou mais — Natação, Hidroginástica e Funcional.
             </p>
             <Err field="activities" />
           </div>

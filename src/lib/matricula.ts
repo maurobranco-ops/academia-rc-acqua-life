@@ -169,6 +169,7 @@ export const FICHA_LEGAL = {
 export const ACTIVITY_OPTIONS = [
   { value: 'natacao', label: 'Natação' },
   { value: 'hidroginastica', label: 'Hidroginástica' },
+  { value: 'funcional', label: 'Funcional' },
 ] as const
 
 export type ActivityOptionValue = (typeof ACTIVITY_OPTIONS)[number]['value']
