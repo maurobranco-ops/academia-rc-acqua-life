@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Copy, ExternalLink, Link2, MessageCircle } from 'lucide-react'
+import { ClipboardEdit, Copy, ExternalLink, Link2, MessageCircle } from 'lucide-react'
 import {
   Dialog,
   DialogContent,
@@ -98,6 +98,16 @@ export default function PublicEnrollLinkDialog({
               <Copy className="w-4 h-4" />
               {copied ? 'Link copiado!' : 'Copiar link'}
             </Button>
+            <a
+              href={PUBLIC_ENROLL_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-[#0F1B3D] bg-white font-bold text-xs text-[#0F1B3D] shadow-sm transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F1B3D] focus-visible:ring-offset-2"
+            >
+              <ClipboardEdit className="w-4 h-4" />
+              Preencher formulário
+              <ExternalLink className="w-3 h-3 opacity-70" />
+            </a>
             <a
               href={whatsappHref}
               target="_blank"
