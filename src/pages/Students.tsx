@@ -333,54 +333,6 @@ export default function Students() {
     }
   }, [searchParams, plans, students])
 
-  const handleOpenCreateModal = () => {
-    setSelectedStudent(null)
-    setFormName('')
-    setFormEmail('')
-    setFormPhone('')
-    setFormCpf('')
-    setFormBirthDate('')
-    setFormAddress('')
-    setFormCep('')
-    setFormStreet('')
-    setFormStreetNumber('')
-    setFormComplement('')
-    setFormNeighborhood('')
-    setFormCity('')
-    setFormUf('')
-    setCepError(null)
-    setPhotoFile(null)
-    setPhotoPreview(null)
-    const initialPlan = plans[0]
-    const initialPrice = initialPlan?.monthly_price ?? 110
-    const initialIsIsento =
-      initialPrice === 0 || (initialPlan?.name || '').toLowerCase().includes('isento')
-    setFormPlanId(initialPlan?.id || '')
-    setFormClassId('')
-    setFormGuardianName('')
-    setFormGuardianCpf('')
-    setFormGuardianPhone('')
-    setFormGuardianEmail('')
-    setFormSelfResponsible(false)
-    guardianSnapshotRef.current = null
-    setFormMonthlyFee(initialIsIsento ? '0' : String(initialPrice))
-    setFormDiscountedFee(initialIsIsento ? '0' : String(Math.max(0, initialPrice - 10)))
-    setFormDueDay('5')
-    setFormValidadePagto('')
-    setFormStatus('ativo')
-    setFormErrors({})
-    setFormCardioDate('')
-    setFormCardioCrm('')
-    setFormCardioStatus('pendente')
-    setFormDermatoDate('')
-    setFormDermatoStatus('pendente')
-    setFormParq({ ...EMPTY_PARQ })
-    setFormParqDetails({ ...EMPTY_PARQ_DETAILS })
-    setFormAnamnese({ ...EMPTY_ANAMNESE })
-    setFormUsoImagem('')
-    setStudentModalOpen(true)
-  }
-
   const handleOpenEditModal = (st: StudentRecord) => {
     setSelectedStudent(st)
     setFormName(st.name)
