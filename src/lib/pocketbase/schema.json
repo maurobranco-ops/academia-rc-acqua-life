@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-22T20:52:02.400Z",
+  "generatedAt": "2026-12-23T12:36:05.382Z",
   "collections": [
     {
       "name": "users",
@@ -907,6 +907,12 @@
         },
         {
           "name": "nfse_erro",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "nfse_provider_id",
           "type": "text",
           "required": false,
           "system": false

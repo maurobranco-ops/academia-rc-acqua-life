@@ -1,7 +1,9 @@
 /// <reference path="../pb_data/types.d.ts" />
 //
-// Emissão de NFS-e na quitação de cobranças (Focus NFe) — RC Acqua Life.
-// Parte 1/2 do recurso (backend apenas; Parte 2 = tela de Cobranças).
+// Emissão de NFS-e na quitação de cobranças — RC Acqua Life.
+// Dois provedores, escolhidos pela settings `provedor_nfse` (focus | emitfy;
+// padrão focus). A Focus NFe continua sendo o provedor padrão e NÃO teve
+// nenhum comportamento alterado; a Emitfy é o provedor alternativo.
 //
 // QUANDO EMITE (hook onRecordUpdate em charges):
 //   • a cobrança acabou de ficar status='paga' (transição em_aberto/vencida
@@ -9,42 +11,41 @@
 //   • valor (amount, já líquido de desconto) > 0;
 //   • cobrança cancelada NUNCA emite.
 // ESPÉCIE: não emite automaticamente — grava nfse_status='nao_solicitada'
-// (a Parte 2 pergunta ao usuário se deseja emitir; a rota de reemissão
-// também emite notas para essas cobranças).
+// (a tela pergunta ao usuário; a rota de reemissão também emite).
 //
-// COMO EMITE: POST {base}/v2/nfse?ref={id da cobrança} (Focus NFe v2, Basic
-// Auth com o token) e corpo JSON no formato documentado:
-//   • prestador: CNPJ/IM/codigo_municipio salvos na aba NFS-e (settings
-//     nfse_prestador_cnpj, nfse_prestador_inscricao_municipal,
-//     nfse_prestador_codigo_municipio — a aba atual grava razao_social/cnae/
-//     regime; cnpj/im/codigo_municipio ficam pendentes na Parte 2);
-//   • tomador: responsável do aluno (razao_social, cpf, email, endereco);
-//   • servico: item_lista_servico, cnae, codigo_tributario_municipio,
-//     discriminacao ("Mensalidade <aluno>") e valor_servicos.
-// ref = id da cobrança: a mesma cobrança nunca gera duas notas (a Focus
-// devolve a nota existente quando o ref já foi emitido — reemissão segura).
-// Ambiente pelo SELETOR da aba NFS-e (settings nfse_ambiente):
-//   homologacao → https://homologacao.focusnfe.com.br
-//   producao    → https://api.focusnfe.com.br
-// Resposta imediata da Focus (201): status processando_autorizacao + numero_rps.
-// A autorização sai DEPOIS (processamento assíncrono) — a Parte 2 consulta
-// GET /v2/nfse/{ref} para obter numero, codigo_verificador, data_emissao e PDF.
-// Enquanto isso, a nota fica nfse_status='pendente' (ou 'erro' em falha).
+// PROVEDOR FOCUS (inalterado): POST {base}/v2/nfse?ref=nfse-charge-{id}
+// (Basic Auth com o token; indicador_destinatario='0'; codigo_municipio
+// 2501707 na aba NFS-e). Ambiente pelo seletor nfse_ambiente.
+// Resposta 201 processando_autorizacao → nfse_status='pendente'.
+//
+// PROVEDOR EMITFY (docs.emitfy.com):
+//   POST {base}/companies/{companyId}/nfse
+//   base = https://sandbox-api.emitfy.com/v1 (padrão) ou
+//          https://api.emitfy.com/v1 (emitfy_ambiente=producao)
+//   Headers X-Api-Key, X-Api-Secret e Idempotency-Key='nfse-charge-'+id
+//   (mesma referência fixa: repetir não duplica a nota).
+//   Corpo: serviceDescription, amount, cityServiceCode (settings
+//   emitfy_codigo_servico_municipal), federalServiceCode (item LC 116 salvo
+//   em nfse_prestador_item_lista_servico), iss.rate (emitfy_iss_aliquota) e
+//   borrower {name, taxId (CPF), email} do responsável.
+//   Resposta 200 = nota na FILA → nfse_status='pendente' e o id da Emitfy em
+//   nfse_provider_id. A autorização NÃO volta no POST: a consulta
+//   POST /backend/v1/nfse/consultar/{id} faz GET {base}/companies/{companyId}
+//   /nfse/{nfse_provider_id} e atualiza número, código verificador, data e erro.
 //
 // CONTRATO DE FALHA: falha na nota NUNCA trava a quitação — o hook nunca
 // lança nem retorna erro para o update original; em falha grava
 // nfse_status='erro' (ou 'pendente' em falha de rede) e nfse_erro com
-// mensagem legível em português.
+// mensagem legível em português, incluindo o status HTTP.
 //
-// REEMISSÃO: rota autenticada POST /backend/v1/nfse/reemitir/{id} — para
-// cobrança quitada com nfse_status pendente|erro|nao_solicitada, envia a
-// emissão de novo (mesmo ref) e devolve o resultado JSON.
+// REEMISSÃO: rota autenticada POST /backend/v1/nfse/reemitir/{id} — despacha
+// para o mesmo provedor da quitação.
 //
 // Regras do JSVM (goja): SEM optional chaining; helpers EMBUTIDOS em cada
 // callback (top-level não é visível dentro de callbacks); $http.send com
 // body: JSON.stringify(obj) e status HTTP em resp.statusCode; nunca setar
-// propriedades custom em Record; filtro de settings com aspas simples
-// (value = "..." quebra o parser do PocketBase).
+// propriedades custom em Record; filtro de settings com aspas simples.
+// Nenhum segredo (token, API key/secret) é escrito em log.
 
 // ==== hook: quitação de cobrança (onRecordUpdate em charges) ================
 onRecordUpdate((e) => {
@@ -96,8 +97,7 @@ onRecordUpdate((e) => {
     return output
   }
 
-  // Erro de rede do $http.send traduzido em português (mesma regra do
-  // nfse_settings.js — o texto bruto vai entre parênteses).
+  // Erro de rede do $http.send traduzido em português (Focus).
   function networkErrorToMessage(err) {
     var raw = trim(err)
     var low = raw.toLowerCase()
@@ -165,18 +165,35 @@ onRecordUpdate((e) => {
     return short
   }
 
-  function onlyDigits(v) {
-    return trim(v).replace(/[^0-9]/g, '')
+  // ==== helpers da Emitfy ===================================================
+  function parseJsonSafe(raw) {
+    try {
+      var v = JSON.parse(raw)
+      return v && typeof v === 'object' ? v : null
+    } catch (errParse) {
+      return null
+    }
   }
 
-  // Grava os campos da nota na cobrança (nunca lança — gravação é best-effort
-  // e não pode mascarar a falha que está sendo registrada).
-  function saveChargeFields(rec) {
-    try {
-      e.app.save(rec)
-    } catch (errSave) {
-      console.log('[nfse-emit] falha ao gravar campos da nota em ' + rec.id + ': ' + errSave)
+  // Mensagem do envelope de erro da Emitfy: {success:false, error:{message}}.
+  function emitfyErrorMessage(parsed, raw) {
+    if (parsed) {
+      if (parsed.error && parsed.error.message) return String(parsed.error.message)
+      if (parsed.message) return String(parsed.message)
     }
+    var short = trim(raw)
+    if (short.length > 300) short = short.substring(0, 300)
+    return short
+  }
+
+  function emitfyNetworkMessage(err) {
+    var raw = trim(err)
+    if (raw.length > 300) raw = raw.substring(0, 300)
+    return 'Falha de rede ao contatar a Emitfy. Detalhe técnico: ' + raw
+  }
+
+  function onlyDigits(v) {
+    return trim(v).replace(/[^0-9]/g, '')
   }
 
   // ==== início da emissão ===================================================
@@ -184,8 +201,7 @@ onRecordUpdate((e) => {
   var status = record.getString('status')
 
   // Só reage à transição para "paga" (quitação). As regravações do próprio
-  // hook (nfse_status/nfse_*) não mudam o status da cobrança, então não
-  // re-disparam; por segurança, ignora updates em que o status não mudou.
+  // hook não mudam o status da cobrança, então não re-disparam.
   var originalStatus = record.original().getString('status')
   if (status !== 'paga' || originalStatus === 'paga') {
     e.next()
@@ -195,8 +211,7 @@ onRecordUpdate((e) => {
   var paidMethod = record.getString('paid_method')
   var amount = record.getFloat('amount')
 
-  // Guardas: valor zero ou espécie (cancelada também cai aqui — cancelada
-  // nunca passa por "paga", mas a guarda dupla não custa nada).
+  // Guardas: valor zero ou cancelada nunca emitem.
   if (!(amount > 0) || status === 'cancelada') {
     e.next()
     return
@@ -206,51 +221,12 @@ onRecordUpdate((e) => {
   if (paidMethod === 'especie') {
     if (record.getString('nfse_status') === '') {
       record.set('nfse_status', 'nao_solicitada')
-      // Sem save() aqui: o e.next() do update original já grava o record com
-      // os campos setados neste handler.
     }
     e.next()
     return
   }
 
-  // ==== ambiente e token pelo seletor da aba NFS-e ==========================
-  var ambiente = settingsValue(e.app, 'nfse_ambiente')
-  var environment = ambiente === 'producao' ? 'producao' : 'homologacao'
-  var baseUrl =
-    environment === 'producao'
-      ? 'https://api.focusnfe.com.br'
-      : 'https://homologacao.focusnfe.com.br'
-  var envLabel = environment === 'producao' ? 'produção' : 'homologação'
-  var tokenKey =
-    environment === 'producao' ? 'nfse_focus_token_producao' : 'nfse_focus_token_homologacao'
-  var token = settingsValue(e.app, tokenKey)
-  if (token === '') {
-    // Sem token configurado: pendente_credenciais, legível, SEM travar nada.
-    record.set('nfse_status', 'pendente_credenciais')
-    record.set(
-      'nfse_erro',
-      'Token da Focus NFe não configurado para o ambiente de ' + envLabel + '.',
-    )
-    e.next()
-    return
-  }
-
-  // ==== prestador (aba NFS-e de /configuracoes) ============================
-  var prestadorCnpj = onlyDigits(settingsValue(e.app, 'nfse_prestador_cnpj'))
-  var prestadorIM = onlyDigits(settingsValue(e.app, 'nfse_prestador_inscricao_municipal'))
-  var prestadorCodMun = onlyDigits(settingsValue(e.app, 'nfse_prestador_codigo_municipio'))
-
-  if (prestadorCnpj === '') {
-    record.set('nfse_status', 'pendente_credenciais')
-    record.set(
-      'nfse_erro',
-      'CNPJ do prestador não configurado — preencha a aba NFS-e em /configuracoes.',
-    )
-    e.next()
-    return
-  }
-
-  // ==== tomador: responsável do aluno ======================================
+  // ==== tomador e discriminação (compartilhados pelos dois provedores) ====
   var studentName = ''
   var guardianName = ''
   var guardianCpf = ''
@@ -288,6 +264,145 @@ onRecordUpdate((e) => {
     discriminacao = discriminacao + ' — Aluno: ' + studentName
   }
   if (discriminacao === '') discriminacao = 'Mensalidade academia'
+
+  // ==== despacho pelo provedor ============================================
+  var provedor = settingsValue(e.app, 'provedor_nfse') === 'emitfy' ? 'emitfy' : 'focus'
+
+  if (provedor === 'emitfy') {
+    var emKey = settingsValue(e.app, 'emitfy_api_key')
+    var emSecret = settingsValue(e.app, 'emitfy_api_secret')
+    var emCompany = settingsValue(e.app, 'emitfy_company_id')
+    var emEnv = settingsValue(e.app, 'emitfy_ambiente') === 'producao' ? 'producao' : 'sandbox'
+    var emBase =
+      emEnv === 'producao' ? 'https://api.emitfy.com/v1' : 'https://sandbox-api.emitfy.com/v1'
+    var emCityCode = trim(settingsValue(e.app, 'emitfy_codigo_servico_municipal'))
+    var emRateRaw = trim(settingsValue(e.app, 'emitfy_iss_aliquota')).replace(',', '.')
+    var emRate = Number(emRateRaw)
+    var emItem = trim(settingsValue(e.app, 'nfse_prestador_item_lista_servico'))
+    var emMissing = []
+    if (emKey === '' || emSecret === '' || emCompany === '') {
+      emMissing.push('API key, API secret e company ID')
+    }
+    if (emCityCode === '') emMissing.push('código do serviço municipal')
+    if (emItem === '') emMissing.push('item da lista de serviço (LC 116)')
+    if (emRateRaw === '' || !(emRate >= 0)) emMissing.push('alíquota do ISS')
+    if (emMissing.length > 0) {
+      record.set('nfse_status', 'pendente_credenciais')
+      record.set(
+        'nfse_erro',
+        'Emitfy não configurada: falta ' + emMissing.join(', ') + '. Preencha em /configuracoes.',
+      )
+      e.next()
+      return
+    }
+
+    var emBody = {
+      serviceDescription: discriminacao,
+      amount: amount,
+      cityServiceCode: emCityCode,
+      federalServiceCode: emItem,
+      iss: { rate: emRate, isWithheld: false },
+      borrower: {
+        name: guardianName,
+        email: guardianEmail,
+      },
+    }
+    var emCpf = onlyDigits(guardianCpf)
+    if (emCpf !== '') emBody.borrower.taxId = emCpf
+
+    record.set('nfse_status', 'enviando')
+    record.set('nfse_erro', '')
+
+    try {
+      var emResp = $http.send({
+        url: emBase + '/companies/' + emCompany + '/nfse',
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json',
+          'X-Api-Key': emKey,
+          'X-Api-Secret': emSecret,
+          'Idempotency-Key': 'nfse-charge-' + chargeId,
+        },
+        body: JSON.stringify(emBody),
+        timeout: 30000,
+      })
+      var emHttp = sanitizeStatus(emResp ? emResp.statusCode : 0)
+      var emRaw = emResp && emResp.raw ? String(emResp.raw) : ''
+      var emParsed = parseJsonSafe(emRaw)
+      if (emHttp >= 400 || emHttp === 0 || !emParsed || emParsed.success !== true) {
+        var emMsg = emitfyErrorMessage(emParsed, emRaw)
+        if (emMsg === '') emMsg = 'resposta sem detalhe'
+        record.set('nfse_status', 'erro')
+        record.set('nfse_message', 'Falha na emissão da NFS-e.')
+        record.set(
+          'nfse_erro',
+          ('Emitfy respondeu HTTP ' + emHttp + ': ' + emMsg).substring(0, 500),
+        )
+      } else {
+        // 200 = nota NA FILA: a autorização vem pela consulta.
+        var emId = emParsed.data && emParsed.data.id !== undefined ? String(emParsed.data.id) : ''
+        record.set('nfse_status', 'pendente')
+        record.set('nfse_provider_id', emId)
+        record.set('nfse_message', 'A Emitfy aceitou a nota e está processando a autorização.')
+        record.set('nfse_erro', '')
+      }
+    } catch (emErr) {
+      // Rede/timeout: PENDENTE (a Idempotency-Key evita nota duplicada).
+      record.set('nfse_status', 'pendente')
+      record.set('nfse_message', 'Emissão da NFS-e não concluída (falha de rede).')
+      record.set('nfse_erro', emitfyNetworkMessage(emErr).substring(0, 500))
+    }
+
+    console.log(
+      '[nfse-emit] emitfy charge=' +
+        chargeId +
+        ' status=' +
+        record.getString('nfse_status') +
+        ' msg=' +
+        (record.getString('nfse_erro') !== '' ? record.getString('nfse_erro') : 'ok'),
+    )
+    e.next()
+    return
+  }
+
+  // ==== PROVEDOR FOCUS (comportamento inalterado) ==========================
+  // ==== ambiente e token pelo seletor da aba NFS-e ==========================
+  var ambiente = settingsValue(e.app, 'nfse_ambiente')
+  var environment = ambiente === 'producao' ? 'producao' : 'homologacao'
+  var baseUrl =
+    environment === 'producao'
+      ? 'https://api.focusnfe.com.br'
+      : 'https://homologacao.focusnfe.com.br'
+  var envLabel = environment === 'producao' ? 'produção' : 'homologação'
+  var tokenKey =
+    environment === 'producao' ? 'nfse_focus_token_producao' : 'nfse_focus_token_homologacao'
+  var token = settingsValue(e.app, tokenKey)
+  if (token === '') {
+    // Sem token configurado: pendente_credenciais, legível, SEM travar nada.
+    record.set('nfse_status', 'pendente_credenciais')
+    record.set(
+      'nfse_erro',
+      'Token da Focus NFe não configurado para o ambiente de ' + envLabel + '.',
+    )
+    e.next()
+    return
+  }
+
+  // ==== prestador (aba NFS-e de /configuracoes) ============================
+  var prestadorCnpj = onlyDigits(settingsValue(e.app, 'nfse_prestador_cnpj'))
+  var prestadorIM = onlyDigits(settingsValue(e.app, 'nfse_prestador_inscricao_municipal'))
+  var prestadorCodMun = onlyDigits(settingsValue(e.app, 'nfse_prestador_codigo_municipio'))
+
+  if (prestadorCnpj === '') {
+    record.set('nfse_status', 'pendente_credenciais')
+    record.set(
+      'nfse_erro',
+      'CNPJ do prestador não configurado — preencha a aba NFS-e em /configuracoes.',
+    )
+    e.next()
+    return
+  }
 
   // ==== montagem do corpo (formato v2 da Focus NFe) ========================
   var payload = {
@@ -346,44 +461,21 @@ onRecordUpdate((e) => {
     var httpStatus = sanitizeStatus(resp ? resp.statusCode : 0)
     var rawBody = resp && resp.raw ? String(resp.raw) : ''
 
-    var parsed = null
-    try {
-      parsed = JSON.parse(rawBody)
-    } catch (errParse) {
-      parsed = null
-    }
-    var focusStatus = parsed && typeof parsed === 'object' ? trim(parsed.status) : ''
+    var parsed = parseJsonSafe(rawBody)
+    var focusStatus = parsed ? trim(parsed.status) : ''
     var focusNumeroRps =
-      parsed &&
-      typeof parsed === 'object' &&
-      parsed.numero_rps !== undefined &&
-      parsed.numero_rps !== null
+      parsed && parsed.numero_rps !== undefined && parsed.numero_rps !== null
         ? String(parsed.numero_rps)
         : ''
     var focusNumero =
-      parsed && typeof parsed === 'object' && parsed.numero !== undefined && parsed.numero !== null
-        ? String(parsed.numero)
-        : ''
+      parsed && parsed.numero !== undefined && parsed.numero !== null ? String(parsed.numero) : ''
     var focusCodVerif =
-      parsed &&
-      typeof parsed === 'object' &&
-      parsed.codigo_verificador !== undefined &&
-      parsed.codigo_verificador !== null
+      parsed && parsed.codigo_verificador !== undefined && parsed.codigo_verificador !== null
         ? String(parsed.codigo_verificador)
         : ''
     var focusDataEmissao =
-      parsed &&
-      typeof parsed === 'object' &&
-      parsed.data_emissao !== undefined &&
-      parsed.data_emissao !== null
+      parsed && parsed.data_emissao !== undefined && parsed.data_emissao !== null
         ? String(parsed.data_emissao)
-        : ''
-    var focusPdf =
-      parsed &&
-      typeof parsed === 'object' &&
-      parsed.caminho_pdf_nota_fiscal !== undefined &&
-      parsed.caminho_pdf_nota_fiscal !== null
-        ? String(parsed.caminho_pdf_nota_fiscal)
         : ''
 
     var errMessage = ''
@@ -393,11 +485,7 @@ onRecordUpdate((e) => {
         errMessage =
           'A Focus NFe respondeu ' + (httpStatus === 0 ? 'sem status HTTP' : httpStatus) + '.'
       }
-      if (
-        parsed &&
-        typeof parsed === 'object' &&
-        (focusStatus === 'erro_autorizacao' || focusStatus === 'erro')
-      ) {
+      if (parsed && (focusStatus === 'erro_autorizacao' || focusStatus === 'erro')) {
         var sefazMsg = trim(parsed.mensagem_sefaz || parsed.erro_sefaz || '')
         if (sefazMsg !== '') errMessage = 'A prefeitura recusou a nota: ' + sefazMsg
       }
@@ -423,8 +511,7 @@ onRecordUpdate((e) => {
       )
       record.set('nfse_erro', '')
     } else if (focusStatus === 'processando_autorizacao' || focusStatus === 'processando') {
-      // A Focus ACEITOU e está processando (201): pendente — a consulta da
-      // Parte 2 (GET /v2/nfse/{ref}) traz numero/PDF quando autorizar.
+      // A Focus ACEITOU e está processando (201): pendente.
       record.set('nfse_status', 'pendente')
       record.set('nfse_rps', focusNumeroRps)
       record.set('nfse_message', 'A Focus NFe aceitou a nota e está processando a autorização.')
@@ -483,8 +570,7 @@ routerAdd('POST', '/backend/v1/nfse/reemitir/{id}', (e) => {
     return ''
   }
 
-  // Basic Auth do JSVM: btoa não existe no goja — Base64 manual
-  // (mesma implementação do nfse_settings.js).
+  // Basic Auth do JSVM: btoa não existe no goja — Base64 manual.
   function base64Encode(input) {
     var base64chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
     var str = String(input)
@@ -571,14 +657,38 @@ routerAdd('POST', '/backend/v1/nfse/reemitir/{id}', (e) => {
     return short
   }
 
+  // ==== helpers da Emitfy ===================================================
+  function parseJsonSafe(raw) {
+    try {
+      var v = JSON.parse(raw)
+      return v && typeof v === 'object' ? v : null
+    } catch (errParse) {
+      return null
+    }
+  }
+
+  function emitfyErrorMessage(parsed, raw) {
+    if (parsed) {
+      if (parsed.error && parsed.error.message) return String(parsed.error.message)
+      if (parsed.message) return String(parsed.message)
+    }
+    var short = trim(raw)
+    if (short.length > 300) short = short.substring(0, 300)
+    return short
+  }
+
+  function emitfyNetworkMessage(err) {
+    var raw = trim(err)
+    if (raw.length > 300) raw = raw.substring(0, 300)
+    return 'Falha de rede ao contatar a Emitfy. Detalhe técnico: ' + raw
+  }
+
   function onlyDigits(v) {
     return trim(v).replace(/[^0-9]/g, '')
   }
 
-  // Grava a cobrança SEM disparar o hook de quitação (status não muda, mas
-  // e.next() do hook só roda no update via requisição — save() direto na rota
-  // dispara onRecordUpdate de novo; como status não muda, o hook cai no caminho
-  // "status não mudou" e não reemite — seguro).
+  // Grava a cobrança SEM disparar nova emissão (o status não muda, então o
+  // hook de quitação cai no caminho "status não mudou" — seguro).
   function saveCharge(rec) {
     try {
       e.app.save(rec)
@@ -641,6 +751,160 @@ routerAdd('POST', '/backend/v1/nfse/reemitir/{id}', (e) => {
       })
     }
 
+    // ==== tomador e discriminação (compartilhados pelos dois provedores) ====
+    var studentName = ''
+    var guardianName = ''
+    var guardianCpf = ''
+    var guardianEmail = ''
+    var guardianCep = ''
+    var guardianLogradouro = ''
+    var guardianNumero = ''
+    var guardianComplemento = ''
+    var guardianBairro = ''
+    var guardianCodMunicipio = ''
+    var guardianUf = ''
+    var chargeDescription = charge.getString('description')
+    try {
+      var student = e.app.findRecordById('students', charge.getString('student_id'))
+      studentName = student.getString('name')
+      guardianName = student.getString('guardian_name')
+      guardianCpf = student.getString('guardian_cpf')
+      guardianEmail = student.getString('guardian_email')
+      guardianCep = student.getString('cep')
+      guardianLogradouro = student.getString('street')
+      guardianNumero = student.getString('street_number')
+      guardianComplemento = student.getString('complement')
+      guardianBairro = student.getString('neighborhood')
+      guardianCodMunicipio = student.getString('codigo_municipio')
+      guardianUf = student.getString('uf')
+    } catch (errStudent) {
+      console.log('[nfse-reemitir] aluno da cobrança ' + chargeId + ': ' + errStudent)
+    }
+    if (guardianName === '') guardianName = studentName
+    if (guardianName === '') guardianName = 'Consumidor Final'
+
+    var discriminacao = chargeDescription
+    if (studentName !== '' && discriminacao.indexOf(studentName) < 0) {
+      discriminacao = discriminacao + ' — Aluno: ' + studentName
+    }
+    if (discriminacao === '') discriminacao = 'Mensalidade academia'
+
+    // ==== despacho pelo provedor ============================================
+    var provedor = settingsValue(e.app, 'provedor_nfse') === 'emitfy' ? 'emitfy' : 'focus'
+
+    if (provedor === 'emitfy') {
+      var emKey = settingsValue(e.app, 'emitfy_api_key')
+      var emSecret = settingsValue(e.app, 'emitfy_api_secret')
+      var emCompany = settingsValue(e.app, 'emitfy_company_id')
+      var emEnv = settingsValue(e.app, 'emitfy_ambiente') === 'producao' ? 'producao' : 'sandbox'
+      var emBase =
+        emEnv === 'producao' ? 'https://api.emitfy.com/v1' : 'https://sandbox-api.emitfy.com/v1'
+      var emCityCode = trim(settingsValue(e.app, 'emitfy_codigo_servico_municipal'))
+      var emRateRaw = trim(settingsValue(e.app, 'emitfy_iss_aliquota')).replace(',', '.')
+      var emRate = Number(emRateRaw)
+      var emItem = trim(settingsValue(e.app, 'nfse_prestador_item_lista_servico'))
+      var emMissing = []
+      if (emKey === '' || emSecret === '' || emCompany === '') {
+        emMissing.push('API key, API secret e company ID')
+      }
+      if (emCityCode === '') emMissing.push('código do serviço municipal')
+      if (emItem === '') emMissing.push('item da lista de serviço (LC 116)')
+      if (emRateRaw === '' || !(emRate >= 0)) emMissing.push('alíquota do ISS')
+      if (emMissing.length > 0) {
+        return e.json(400, {
+          success: false,
+          message:
+            'Emitfy não configurada: falta ' +
+            emMissing.join(', ') +
+            '. Preencha em /configuracoes.',
+        })
+      }
+
+      var emBody = {
+        serviceDescription: discriminacao,
+        amount: amount,
+        cityServiceCode: emCityCode,
+        federalServiceCode: emItem,
+        iss: { rate: emRate, isWithheld: false },
+        borrower: {
+          name: guardianName,
+          email: guardianEmail,
+        },
+      }
+      var emCpf = onlyDigits(guardianCpf)
+      if (emCpf !== '') emBody.borrower.taxId = emCpf
+
+      charge.set('nfse_status', 'enviando')
+      charge.set('nfse_erro', '')
+      saveCharge(charge)
+
+      var emResp = null
+      try {
+        emResp = $http.send({
+          url: emBase + '/companies/' + emCompany + '/nfse',
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            accept: 'application/json',
+            'X-Api-Key': emKey,
+            'X-Api-Secret': emSecret,
+            'Idempotency-Key': 'nfse-charge-' + chargeId,
+          },
+          body: JSON.stringify(emBody),
+          timeout: 30000,
+        })
+      } catch (emErr) {
+        // Rede/timeout: PENDENTE (a Idempotency-Key evita nota duplicada).
+        charge.set('nfse_status', 'pendente')
+        charge.set('nfse_message', 'Emissão da NFS-e não concluída (falha de rede).')
+        charge.set('nfse_erro', emitfyNetworkMessage(emErr).substring(0, 500))
+        saveCharge(charge)
+        console.log('[nfse-reemitir] emitfy charge=' + chargeId + ' rede: ' + emErr)
+        return e.json(200, {
+          success: false,
+          nfse_status: 'pendente',
+          message:
+            'Falha de rede ao chamar a Emitfy. A nota ficou PENDENTE — tente reemitir mais tarde.',
+        })
+      }
+
+      var emHttp = sanitizeStatus(emResp ? emResp.statusCode : 0)
+      var emRaw = emResp && emResp.raw ? String(emResp.raw) : ''
+      var emParsed = parseJsonSafe(emRaw)
+      if (emHttp >= 400 || emHttp === 0 || !emParsed || emParsed.success !== true) {
+        var emMsg = emitfyErrorMessage(emParsed, emRaw)
+        if (emMsg === '') emMsg = 'resposta sem detalhe'
+        var emErrText = ('Emitfy respondeu HTTP ' + emHttp + ': ' + emMsg).substring(0, 500)
+        charge.set('nfse_status', 'erro')
+        charge.set('nfse_erro', emErrText)
+        charge.set('nfse_message', 'Falha na emissão da NFS-e.')
+        saveCharge(charge)
+        console.log('[nfse-reemitir] emitfy charge=' + chargeId + ' erro: ' + emErrText)
+        return e.json(200, {
+          success: false,
+          nfse_status: 'erro',
+          http_status: emHttp,
+          message: emErrText,
+        })
+      }
+
+      // 200 = nota NA FILA: a autorização vem pela consulta de status.
+      var emId = emParsed.data && emParsed.data.id !== undefined ? String(emParsed.data.id) : ''
+      charge.set('nfse_status', 'pendente')
+      charge.set('nfse_provider_id', emId)
+      charge.set('nfse_message', 'A Emitfy aceitou a nota e está processando a autorização.')
+      charge.set('nfse_erro', '')
+      saveCharge(charge)
+      console.log('[nfse-reemitir] emitfy charge=' + chargeId + ' na fila')
+      return e.json(200, {
+        success: true,
+        nfse_status: 'pendente',
+        message:
+          'A Emitfy aceitou a nota e está processando a autorização. Use a consulta para atualizar o status.',
+      })
+    }
+
+    // ==== PROVEDOR FOCUS (comportamento inalterado) ==========================
     // ==== ambiente e token pelo seletor da aba NFS-e ========================
     var ambiente = settingsValue(e.app, 'nfse_ambiente')
     var environment = ambiente === 'producao' ? 'producao' : 'homologacao'
@@ -672,44 +936,6 @@ routerAdd('POST', '/backend/v1/nfse/reemitir/{id}', (e) => {
         message: 'CNPJ do prestador não configurado — preencha a aba NFS-e em /configuracoes.',
       })
     }
-
-    // ==== tomador ============================================================
-    var studentName = ''
-    var guardianName = ''
-    var guardianCpf = ''
-    var guardianEmail = ''
-    var guardianCep = ''
-    var guardianLogradouro = ''
-    var guardianNumero = ''
-    var guardianComplemento = ''
-    var guardianBairro = ''
-    var guardianCodMunicipio = ''
-    var guardianUf = ''
-    var chargeDescription = charge.getString('description')
-    try {
-      var student = e.app.findRecordById('students', charge.getString('student_id'))
-      studentName = student.getString('name')
-      guardianName = student.getString('guardian_name')
-      guardianCpf = student.getString('guardian_cpf')
-      guardianEmail = student.getString('guardian_email')
-      guardianCep = student.getString('cep')
-      guardianLogradouro = student.getString('street')
-      guardianNumero = student.getString('street_number')
-      guardianComplemento = student.getString('complement')
-      guardianBairro = student.getString('neighborhood')
-      guardianCodMunicipio = student.getString('codigo_municipio')
-      guardianUf = student.getString('uf')
-    } catch (errStudent) {
-      console.log('[nfse-emit] aluno da cobrança ' + chargeId + ': ' + errStudent)
-    }
-    if (guardianName === '') guardianName = studentName
-    if (guardianName === '') guardianName = 'Consumidor Final'
-
-    var discriminacao = chargeDescription
-    if (studentName !== '' && discriminacao.indexOf(studentName) < 0) {
-      discriminacao = discriminacao + ' — Aluno: ' + studentName
-    }
-    if (discriminacao === '') discriminacao = 'Mensalidade academia'
 
     // ==== corpo da nota (formato v2 da Focus NFe) ===========================
     var payload = {
@@ -746,8 +972,7 @@ routerAdd('POST', '/backend/v1/nfse/reemitir/{id}', (e) => {
     if (guardianCodMunicipio !== '')
       payload.tomador.endereco.codigo_municipio = guardianCodMunicipio
 
-    // Marca enviando e persiste ANTES da chamada externa (se a rota morrer no
-    // meio, a cobrança fica com a marca visível na tela da Parte 2).
+    // Marca enviando e persiste ANTES da chamada externa.
     charge.set('nfse_status', 'enviando')
     charge.set('nfse_erro', '')
     saveCharge(charge)
@@ -787,41 +1012,24 @@ routerAdd('POST', '/backend/v1/nfse/reemitir/{id}', (e) => {
       })
     }
 
-    var parsed = null
-    try {
-      parsed = JSON.parse(rawBody)
-    } catch (errParse) {
-      parsed = null
-    }
-    var focusStatus = parsed && typeof parsed === 'object' ? trim(parsed.status) : ''
+    var parsed = parseJsonSafe(rawBody)
+    var focusStatus = parsed ? trim(parsed.status) : ''
     var focusNumeroRps =
-      parsed &&
-      typeof parsed === 'object' &&
-      parsed.numero_rps !== undefined &&
-      parsed.numero_rps !== null
+      parsed && parsed.numero_rps !== undefined && parsed.numero_rps !== null
         ? String(parsed.numero_rps)
         : ''
     var focusNumero =
-      parsed && typeof parsed === 'object' && parsed.numero !== undefined && parsed.numero !== null
-        ? String(parsed.numero)
-        : ''
+      parsed && parsed.numero !== undefined && parsed.numero !== null ? String(parsed.numero) : ''
     var focusCodVerif =
-      parsed &&
-      typeof parsed === 'object' &&
-      parsed.codigo_verificador !== undefined &&
-      parsed.codigo_verificador !== null
+      parsed && parsed.codigo_verificador !== undefined && parsed.codigo_verificador !== null
         ? String(parsed.codigo_verificador)
         : ''
     var focusDataEmissao =
-      parsed &&
-      typeof parsed === 'object' &&
-      parsed.data_emissao !== undefined &&
-      parsed.data_emissao !== null
+      parsed && parsed.data_emissao !== undefined && parsed.data_emissao !== null
         ? String(parsed.data_emissao)
         : ''
     var focusPdf =
       parsed &&
-      typeof parsed === 'object' &&
       parsed.caminho_pdf_nota_fiscal !== undefined &&
       parsed.caminho_pdf_nota_fiscal !== null
         ? String(parsed.caminho_pdf_nota_fiscal)
@@ -834,11 +1042,7 @@ routerAdd('POST', '/backend/v1/nfse/reemitir/{id}', (e) => {
         errMessage =
           'A Focus NFe respondeu ' + (httpStatus === 0 ? 'sem status HTTP' : httpStatus) + '.'
       }
-      if (
-        parsed &&
-        typeof parsed === 'object' &&
-        (focusStatus === 'erro_autorizacao' || focusStatus === 'erro')
-      ) {
+      if (parsed && (focusStatus === 'erro_autorizacao' || focusStatus === 'erro')) {
         var sefazMsg = trim(parsed.mensagem_sefaz || parsed.erro_sefaz || '')
         if (sefazMsg !== '') errMessage = 'A prefeitura recusou a nota: ' + sefazMsg
       }
@@ -921,6 +1125,202 @@ routerAdd('POST', '/backend/v1/nfse/reemitir/{id}', (e) => {
       success: false,
       message:
         'Erro inesperado ao reemitir a nota. Detalhe técnico: ' + trim(errFatal).substring(0, 300),
+    })
+  }
+})
+
+// ==== rota autenticada: consulta de status na Emitfy ========================
+// POST /backend/v1/nfse/consultar/{id}: lê a nota na Emitfy pelo
+// nfse_provider_id e atualiza número, código verificador, data e erro.
+routerAdd('POST', '/backend/v1/nfse/consultar/{id}', (e) => {
+  // ==== helpers embutidos ===================================================
+  function trim(v) {
+    return String(v === undefined || v === null ? '' : v).trim()
+  }
+
+  function strOf(v) {
+    return v === undefined || v === null ? '' : String(v)
+  }
+
+  function sanitizeStatus(value) {
+    var n = Number(value)
+    if (isNaN(n) || n < 0) return 0
+    n = Math.floor(n)
+    if (n > 999) n = n % 1000
+    return n
+  }
+
+  function settingsValue(appRef, key) {
+    try {
+      var recs = appRef.findRecordsByFilter('settings', "key = '" + key + "'", '', 1, 0)
+      if (recs.length > 0) return trim(recs[0].getString('value'))
+    } catch (err) {
+      console.log('[nfse-consultar] settings ' + key + ': ' + err)
+    }
+    return ''
+  }
+
+  function parseJsonSafe(raw) {
+    try {
+      var v = JSON.parse(raw)
+      return v && typeof v === 'object' ? v : null
+    } catch (errParse) {
+      return null
+    }
+  }
+
+  function emitfyErrorMessage(parsed, raw) {
+    if (parsed) {
+      if (parsed.error && parsed.error.message) return String(parsed.error.message)
+      if (parsed.message) return String(parsed.message)
+    }
+    var short = trim(raw)
+    if (short.length > 300) short = short.substring(0, 300)
+    return short
+  }
+
+  function saveCharge(rec) {
+    try {
+      e.app.save(rec)
+      return true
+    } catch (errSave) {
+      console.log('[nfse-consultar] falha ao gravar ' + rec.id + ': ' + errSave)
+      return false
+    }
+  }
+
+  // ==== fim dos helpers =====================================================
+
+  try {
+    const info = e.requestInfo()
+    if (!info.auth || info.auth.id === '') {
+      return e.json(401, { success: false, message: 'Autenticação necessária.' })
+    }
+
+    var chargeId = String(e.request.pathValue('id') || '').trim()
+    if (chargeId === '') {
+      return e.json(400, { success: false, message: 'id da cobrança é obrigatório.' })
+    }
+
+    var charge = null
+    try {
+      charge = e.app.findRecordById('charges', chargeId)
+    } catch (errFind) {
+      return e.json(404, { success: false, message: 'Cobrança não encontrada.' })
+    }
+
+    var provId = trim(charge.getString('nfse_provider_id'))
+    if (provId === '') {
+      return e.json(400, {
+        success: false,
+        message: 'Esta cobrança não tem nota enviada à Emitfy para consultar.',
+      })
+    }
+
+    var emKey = settingsValue(e.app, 'emitfy_api_key')
+    var emSecret = settingsValue(e.app, 'emitfy_api_secret')
+    var emCompany = settingsValue(e.app, 'emitfy_company_id')
+    if (emKey === '' || emSecret === '' || emCompany === '') {
+      return e.json(400, {
+        success: false,
+        message: 'Credenciais da Emitfy não configuradas. Preencha em /configuracoes.',
+      })
+    }
+    var emEnv = settingsValue(e.app, 'emitfy_ambiente') === 'producao' ? 'producao' : 'sandbox'
+    var emBase =
+      emEnv === 'producao' ? 'https://api.emitfy.com/v1' : 'https://sandbox-api.emitfy.com/v1'
+
+    var resp = null
+    try {
+      resp = $http.send({
+        url: emBase + '/companies/' + emCompany + '/nfse/' + encodeURIComponent(provId),
+        method: 'GET',
+        headers: {
+          accept: 'application/json',
+          'X-Api-Key': emKey,
+          'X-Api-Secret': emSecret,
+        },
+        timeout: 30000,
+      })
+    } catch (errNet) {
+      console.log('[nfse-consultar] charge=' + chargeId + ' rede: ' + errNet)
+      return e.json(200, {
+        success: false,
+        message: 'Falha de rede ao consultar a Emitfy: ' + trim(errNet).substring(0, 300),
+      })
+    }
+
+    var httpStatus = sanitizeStatus(resp ? resp.statusCode : 0)
+    var rawBody = resp && resp.raw ? String(resp.raw) : ''
+    var parsed = parseJsonSafe(rawBody)
+    if (
+      httpStatus >= 400 ||
+      httpStatus === 0 ||
+      !parsed ||
+      parsed.success !== true ||
+      !parsed.data
+    ) {
+      var cMsg = emitfyErrorMessage(parsed, rawBody)
+      return e.json(200, {
+        success: false,
+        http_status: httpStatus,
+        message: 'Emitfy respondeu HTTP ' + httpStatus + ' na consulta: ' + cMsg,
+      })
+    }
+
+    var data = parsed.data
+    var st = trim(data.status)
+
+    if (st === 'authorized') {
+      var fiscal = data.fiscal && typeof data.fiscal === 'object' ? data.fiscal : {}
+      var numero = strOf(fiscal.number) || strOf(fiscal.numero)
+      var verif =
+        strOf(fiscal.verificationCode) ||
+        strOf(fiscal.verification_code) ||
+        strOf(fiscal.codigoVerificacao)
+      charge.set('nfse_status', 'emitida')
+      charge.set('nfse_number', numero)
+      charge.set('nfse_codigo_verificador', verif)
+      charge.set('nfse_data_emissao', strOf(data.emissionDate))
+      charge.set(
+        'nfse_message',
+        'NFS-e ' + (numero !== '' ? 'nº ' + numero + ' ' : '') + 'emitida pela Emitfy.',
+      )
+      charge.set('nfse_erro', '')
+      saveCharge(charge)
+      return e.json(200, {
+        success: true,
+        nfse_status: 'emitida',
+        numero: numero,
+        message: 'NFS-e autorizada' + (numero !== '' ? ' (nº ' + numero + ')' : '') + '.',
+      })
+    }
+
+    if (st === 'rejected' || st === 'cancelled') {
+      var motivo = strOf(data.rejectionReason) || strOf(data.message) || 'sem motivo informado'
+      var erroTxt = ('Emitfy: nota ' + st + ' — ' + motivo).substring(0, 500)
+      charge.set('nfse_status', 'erro')
+      charge.set('nfse_erro', erroTxt)
+      charge.set('nfse_message', 'Falha na emissão da NFS-e.')
+      saveCharge(charge)
+      return e.json(200, { success: false, nfse_status: 'erro', message: erroTxt })
+    }
+
+    // Ainda na fila/processando: mantém pendente.
+    charge.set('nfse_status', 'pendente')
+    charge.set('nfse_message', 'A Emitfy ainda processa a nota (status: ' + st + ').')
+    saveCharge(charge)
+    return e.json(200, {
+      success: true,
+      nfse_status: 'pendente',
+      message: 'A Emitfy ainda está processando a nota (status: ' + st + ').',
+    })
+  } catch (errFatal) {
+    console.log('[nfse-consultar] erro inesperado: ' + errFatal)
+    return e.json(200, {
+      success: false,
+      message:
+        'Erro inesperado ao consultar a nota. Detalhe técnico: ' + trim(errFatal).substring(0, 300),
     })
   }
 })
