@@ -823,6 +823,36 @@ export const academyService = {
     return data
   },
 
+  /**
+   * POST /backend/v1/nfse/consultar/{id} (hook nfse_emit.js)
+   * Consulta o status da nota junto ao provedor ATIVO (Focus NFe ou Emitfy) e
+   * atualiza a cobrança: 'processando' pode virar 'emitida' (número, data e
+   * código verificador) ou 'erro' com a mensagem de rejeição do provedor.
+   * sucesso=false chega com HTTP 200 + message legível.
+   */
+  async consultarNfse(chargeId: string): Promise<{
+    success: boolean
+    nfse_status?: string
+    numero?: string
+    rps?: string
+    codigo_verificador?: string
+    data_emissao?: string
+    pdf_url?: string
+    message: string
+  }> {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+    if (pb.authStore.token) headers.Authorization = `Bearer ${pb.authStore.token}`
+    const response = await fetch(
+      `${pb.baseUrl}/backend/v1/nfse/consultar/${encodeURIComponent(chargeId)}`,
+      { method: 'POST', headers },
+    )
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok) {
+      throw new Error(data.message || `Erro HTTP ${response.status} ao consultar a NFS-e`)
+    }
+    return data
+  },
+
   // ============================================================
   // Autocadastro do aluno por link seguro (sem login)
   // Rotas servidas pelo hook pocketbase/hooks/student_update_link.js

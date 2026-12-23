@@ -1229,7 +1229,7 @@ export default function Settings() {
         </TabsContent>
 
         {/* ============================================================ */}
-        {/* TAB: NOTA FISCAL (NFS-e) — configuração da Focus NFe */}
+        {/* TAB: NOTA FISCAL (NFS-e) — provedor (Focus NFe | Emitfy) + configuração */}
         {/* ============================================================ */}
         <TabsContent value="nfse">
           <NfseSettingsTab

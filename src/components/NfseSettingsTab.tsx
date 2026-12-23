@@ -31,11 +31,22 @@ function onlyDigitsNfse(raw: string): string {
   return String(raw || '').replace(/\D/g, '')
 }
 
+export type NfseProvider = 'focus' | 'emitfy'
+
 /** Chaves de settings usadas pela aba NFS-e (coleção settings, key/value). */
 export const NFSE_SETTINGS = {
+  provedor: 'provedor_nfse',
   environment: 'nfse_ambiente',
   tokenHomologacao: 'nfse_focus_token_homologacao',
   tokenProducao: 'nfse_focus_token_producao',
+  // Credenciais da Emitfy — lidas PELO MESMO NOME pelo hook de emissão
+  // (pocketbase/hooks/nfse_emit.js). Não renomear.
+  emitfyApiKey: 'emitfy_api_key',
+  emitfyApiSecret: 'emitfy_api_secret',
+  emitfyCompanyId: 'emitfy_company_id',
+  emitfyAmbiente: 'emitfy_ambiente',
+  emitfyCodigoServicoMunicipal: 'emitfy_codigo_servico_municipal',
+  emitfyIssAliquota: 'emitfy_iss_aliquota',
   razaoSocial: 'nfse_prestador_razao_social',
   cnae: 'nfse_prestador_cnae',
   regimeTributario: 'nfse_prestador_regime_tributario',
@@ -80,6 +91,7 @@ export function normalizeCodigoMunicipio(raw: string): string {
 }
 
 export type NfseEnvironment = 'homologacao' | 'producao'
+export type EmitfyEnvironment = 'sandbox' | 'producao'
 
 interface FocusTestResult {
   success: boolean
@@ -101,12 +113,12 @@ interface NfseSettingsTabProps {
 }
 
 /**
- * Aba "Nota Fiscal (NFS-e)" de /configuracoes: ambiente (Homologação/Produção),
- * token da Focus NFe (tipo senha, com mostrar/ocultar), dados do prestador
- * (razão social, CNAE, regime tributário) e "Testar conexão" — que chama a
- * Focus NFe SEMPRE pelo backend (rota /backend/v1/nfse/test-connection), para
- * não expor o token nem sofrer CORS. A emissão da nota na quitação ainda NÃO
- * existe: aqui é só configuração e teste.
+ * Aba "Nota Fiscal (NFS-e)" de /configuracoes: seletor de provedor (Focus NFe |
+ * Emitfy), ambiente (Homologação/Produção), token da Focus NFe (tipo senha, com
+ * mostrar/ocultar), dados do prestador (razão social, CNAE, regime tributário),
+ * credenciais da Emitfy (API key/secret, company id, ambiente) e "Testar
+ * conexão" — que chama a Focus NFe SEMPRE pelo backend (rota
+ * /backend/v1/nfse/test-connection), para não expor o token nem sofrer CORS.
  */
 export function NfseSettingsTab({ settings, onUpdateSetting, onReload }: NfseSettingsTabProps) {
   const { toast } = useToast()
@@ -114,21 +126,41 @@ export function NfseSettingsTab({ settings, onUpdateSetting, onReload }: NfseSet
   const [environment, setEnvironment] = useState<NfseEnvironment>('homologacao')
   const [tokenDraft, setTokenDraft] = useState('')
   const [showToken, setShowToken] = useState(false)
+  const [emitfyKeyDraft, setEmitfyKeyDraft] = useState('')
+  const [emitfySecretDraft, setEmitfySecretDraft] = useState('')
+  const [showEmitfyKey, setShowEmitfyKey] = useState(false)
+  const [showEmitfySecret, setShowEmitfySecret] = useState(false)
   const [saving, setSaving] = useState(false)
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<FocusTestResult | null>(null)
+
+  // Provedor ativo: derivado do settings (persiste ao clicar em Salvar).
+  const provider: NfseProvider = settings[NFSE_SETTINGS.provedor] === 'emitfy' ? 'emitfy' : 'focus'
 
   const tokenKey =
     environment === 'producao' ? NFSE_SETTINGS.tokenProducao : NFSE_SETTINGS.tokenHomologacao
   const savedToken = settings[tokenKey] || ''
 
+  const savedEmitfyKey = settings[NFSE_SETTINGS.emitfyApiKey] || ''
+  const savedEmitfySecret = settings[NFSE_SETTINGS.emitfyApiSecret] || ''
+  const savedEmitfyEnv = (settings[NFSE_SETTINGS.emitfyAmbiente] as EmitfyEnvironment) || 'sandbox'
+  const savedEmitfyCompanyId = settings[NFSE_SETTINGS.emitfyCompanyId] || ''
+
   // Sincroniza o formulário quando os settings carregam/recarregam ou o
-  // ambiente muda: o campo de token volta vazio (nunca devolve o token salvo).
+  // ambiente muda: campos de segredo voltam vazios (nunca devolve o salvo).
   useEffect(() => {
     setTokenDraft('')
     setShowToken(false)
     setTestResult(null)
   }, [environment, savedToken === ''])
+
+  // Campos de credencial da Emitfy também voltam vazios depois de salvar.
+  useEffect(() => {
+    setEmitfyKeyDraft('')
+    setEmitfySecretDraft('')
+    setShowEmitfyKey(false)
+    setShowEmitfySecret(false)
+  }, [savedEmitfyKey === '', savedEmitfySecret === ''])
 
   const handleEnvironmentChange = (value: string) => {
     setEnvironment(value === 'producao' ? 'producao' : 'homologacao')
@@ -158,9 +190,31 @@ export function NfseSettingsTab({ settings, onUpdateSetting, onReload }: NfseSet
         ],
         [NFSE_SETTINGS.itemListaServico, (settings[NFSE_SETTINGS.itemListaServico] || '').trim()],
       ]
+      // Provedor ativo (focus | emitfy).
+      updates.push([NFSE_SETTINGS.provedor, provider])
       // Token: grava só se o usuário colou algo novo; vazio no campo não apaga o salvo.
       if (tokenDraft.trim() !== '') {
         updates.push([tokenKey, tokenDraft.trim()])
+      }
+      // Credenciais da Emitfy (gravadas mesmo com provedor=focus, para
+      // hibernar — a troca de provedor não apaga nada).
+      updates.push([NFSE_SETTINGS.emitfyAmbiente, savedEmitfyEnv])
+      updates.push([NFSE_SETTINGS.emitfyCompanyId, savedEmitfyCompanyId.trim()])
+      updates.push([
+        NFSE_SETTINGS.emitfyCodigoServicoMunicipal,
+        (settings[NFSE_SETTINGS.emitfyCodigoServicoMunicipal] || '').trim(),
+      ])
+      updates.push([
+        NFSE_SETTINGS.emitfyIssAliquota,
+        (settings[NFSE_SETTINGS.emitfyIssAliquota] || '').trim(),
+      ])
+      // API key/secret: grava só se o usuário colou algo novo; vazio no campo
+      // não apaga o salvo (mesma regra do token da Focus).
+      if (emitfyKeyDraft.trim() !== '') {
+        updates.push([NFSE_SETTINGS.emitfyApiKey, emitfyKeyDraft.trim()])
+      }
+      if (emitfySecretDraft.trim() !== '') {
+        updates.push([NFSE_SETTINGS.emitfyApiSecret, emitfySecretDraft.trim()])
       }
       for (const [key, value] of updates) {
         await academyService.updateSetting(key, value)
@@ -228,16 +282,192 @@ export function NfseSettingsTab({ settings, onUpdateSetting, onReload }: NfseSet
       <CardHeader>
         <CardTitle className="text-base font-bold text-[#0F1B3D] flex items-center gap-2">
           <FileText className="w-4 h-4 text-[#D4AF37]" />
-          Nota Fiscal de Serviço (NFS-e) — Focus NFe
+          Nota Fiscal de Serviço (NFS-e)
         </CardTitle>
         <CardDescription className="text-xs text-[#6C757D]">
-          Integração com a Focus NFe para emissão de NFS-e (a prefeitura de Bayeux-PB usa WebISS,
-          atendido pela Focus). Configure o ambiente e o token; a emissão na quitação de cobranças
-          ainda não está ativada.
+          Escolha o provedor de emissão — Focus NFe (a prefeitura de Bayeux-PB usa WebISS, atendido
+          pela Focus) ou Emitfy. A configuração do provedor não escolhido fica hibernando: nada é
+          apagado ao trocar.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5 text-xs">
-        {/* Ambiente */}
+        {/* Provedor */}
+        <div className="space-y-1">
+          <Label htmlFor="nfse-provedor" className="font-semibold text-[#1E2A3A]">
+            Provedor de emissão
+          </Label>
+          <Select
+            value={provider}
+            onValueChange={(v) =>
+              onUpdateSetting(NFSE_SETTINGS.provedor, v === 'emitfy' ? 'emitfy' : 'focus')
+            }
+          >
+            <SelectTrigger id="nfse-provedor" className="focus-visible:ring-[#D4AF37]">
+              <SelectValue placeholder="Selecione o provedor" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="focus">Focus NFe</SelectItem>
+              <SelectItem value="emitfy">Emitfy</SelectItem>
+            </SelectContent>
+          </Select>
+          <p className="text-[11px] text-[#6C757D]">
+            {provider === 'emitfy'
+              ? 'Emitfy ativo — a emissão na quitação e a reemissão usam a API da Emitfy (sandbox ou produção).'
+              : 'Focus NFe ativa — a emissão na quitação e a reemissão seguem como hoje.'}
+          </p>
+        </div>
+
+        {/* Credenciais da Emitfy (visíveis quando provedor = emitfy) */}
+        {provider === 'emitfy' && (
+          <div className="rounded-lg border border-[#E0E4EA] bg-[#F5F7FA] p-3 space-y-4">
+            <p className="font-semibold text-[#0F1B3D] flex items-center gap-1.5">
+              <Info className="w-3.5 h-3.5 text-[#D4AF37]" />
+              Credenciais da Emitfy
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1">
+                <Label htmlFor="emitfy-api-key" className="font-semibold text-[#1E2A3A]">
+                  API Key
+                </Label>
+                <div className="relative">
+                  <Input
+                    id="emitfy-api-key"
+                    type={showEmitfyKey ? 'text' : 'password'}
+                    autoComplete="off"
+                    placeholder={
+                      savedEmitfyKey !== ''
+                        ? '•••••••••• (salva — digite para trocar)'
+                        : 'Cole aqui a API Key da Emitfy'
+                    }
+                    value={emitfyKeyDraft}
+                    onChange={(e) => setEmitfyKeyDraft(e.target.value)}
+                    className="pr-10 font-mono focus-visible:ring-[#D4AF37]"
+                  />
+                  <button
+                    type="button"
+                    aria-label={showEmitfyKey ? 'Ocultar API Key' : 'Mostrar API Key'}
+                    onClick={() => setShowEmitfyKey((v) => !v)}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-[#6C757D] hover:text-[#0F1B3D] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#D4AF37]"
+                  >
+                    {showEmitfyKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="emitfy-api-secret" className="font-semibold text-[#1E2A3A]">
+                  API Secret
+                </Label>
+                <div className="relative">
+                  <Input
+                    id="emitfy-api-secret"
+                    type={showEmitfySecret ? 'text' : 'password'}
+                    autoComplete="off"
+                    placeholder={
+                      savedEmitfySecret !== ''
+                        ? '•••••••••• (salva — digite para trocar)'
+                        : 'Cole aqui o API Secret da Emitfy'
+                    }
+                    value={emitfySecretDraft}
+                    onChange={(e) => setEmitfySecretDraft(e.target.value)}
+                    className="pr-10 font-mono focus-visible:ring-[#D4AF37]"
+                  />
+                  <button
+                    type="button"
+                    aria-label={showEmitfySecret ? 'Ocultar API Secret' : 'Mostrar API Secret'}
+                    onClick={() => setShowEmitfySecret((v) => !v)}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-[#6C757D] hover:text-[#0F1B3D] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#D4AF37]"
+                  >
+                    {showEmitfySecret ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="emitfy-company-id" className="font-semibold text-[#1E2A3A]">
+                  Company ID
+                </Label>
+                <Input
+                  id="emitfy-company-id"
+                  value={savedEmitfyCompanyId}
+                  onChange={(e) => onUpdateSetting(NFSE_SETTINGS.emitfyCompanyId, e.target.value)}
+                  autoComplete="off"
+                  placeholder="ID da empresa no painel da Emitfy"
+                  className="font-mono focus-visible:ring-[#D4AF37]"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="emitfy-ambiente" className="font-semibold text-[#1E2A3A]">
+                  Ambiente
+                </Label>
+                <Select
+                  value={savedEmitfyEnv}
+                  onValueChange={(v) =>
+                    onUpdateSetting(
+                      NFSE_SETTINGS.emitfyAmbiente,
+                      v === 'producao' ? 'producao' : 'sandbox',
+                    )
+                  }
+                >
+                  <SelectTrigger id="emitfy-ambiente" className="focus-visible:ring-[#D4AF37]">
+                    <SelectValue placeholder="Selecione o ambiente" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="sandbox">Sandbox (testes)</SelectItem>
+                    <SelectItem value="producao">Produção</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="emitfy-codigo-servico" className="font-semibold text-[#1E2A3A]">
+                  Código do Serviço Municipal
+                </Label>
+                <Input
+                  id="emitfy-codigo-servico"
+                  value={settings[NFSE_SETTINGS.emitfyCodigoServicoMunicipal] || ''}
+                  onChange={(e) =>
+                    onUpdateSetting(
+                      NFSE_SETTINGS.emitfyCodigoServicoMunicipal,
+                      onlyDigitsNfse(e.target.value),
+                    )
+                  }
+                  inputMode="numeric"
+                  autoComplete="off"
+                  placeholder="Código do serviço na prefeitura (cityServiceCode)"
+                  className="focus-visible:ring-[#D4AF37]"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="emitfy-iss" className="font-semibold text-[#1E2A3A]">
+                  Alíquota ISS (%)
+                </Label>
+                <Input
+                  id="emitfy-iss"
+                  value={settings[NFSE_SETTINGS.emitfyIssAliquota] || ''}
+                  onChange={(e) =>
+                    onUpdateSetting(
+                      NFSE_SETTINGS.emitfyIssAliquota,
+                      e.target.value.replace(/[^0-9.,]/g, '').replace(',', '.'),
+                    )
+                  }
+                  inputMode="decimal"
+                  autoComplete="off"
+                  placeholder="Ex.: 2"
+                  className="focus-visible:ring-[#D4AF37]"
+                />
+                <p className="text-[11px] text-[#6C757D]">Alíquota do ISS em % (ex.: 2 para 2%).</p>
+              </div>
+            </div>
+            <p className="text-[11px] text-[#6C757D]">
+              Credenciais salvas no servidor, usadas apenas pelo backend — nunca exibidas de novo
+              nesta tela.
+            </p>
+          </div>
+        )}
+
+        {/* Ambiente (Focus NFe) */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-1">
             <Label htmlFor="nfse-ambiente" className="font-semibold text-[#1E2A3A]">

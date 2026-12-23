@@ -78,7 +78,14 @@ const NfseStatusBadge = ({ charge }: { charge: ChargeRecord }) => {
       ? `NFS-e nº ${charge.nfse_number} emitida`
       : 'NFS-e emitida'
     return (
-      <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px] flex items-center gap-1">
+      <Badge
+        title={
+          charge.nfse_codigo_verificador
+            ? `Código verificador: ${charge.nfse_codigo_verificador}`
+            : undefined
+        }
+        className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px] flex items-center gap-1"
+      >
         <ReceiptText className="w-3 h-3 text-emerald-600 shrink-0" />
         {dataEmissao ? `${notaNumero} em ${dataEmissao}` : notaNumero}
       </Badge>
@@ -176,6 +183,7 @@ export default function Charges() {
   // (a automação emite sozinha para Pix/Cartão). Padrão: Não.
   const [payEmitNfse, setPayEmitNfse] = useState<'nao' | 'sim'>('nao')
   const [reemittingNfseId, setReemittingNfseId] = useState<string | null>(null)
+  const [consultingNfseId, setConsultingNfseId] = useState<string | null>(null)
 
   // Cancel charge modal state
   const [cancelModalOpen, setCancelModalOpen] = useState(false)
@@ -549,6 +557,48 @@ export default function Charges() {
     }
   }
 
+  // Consultar NFS-e (rota POST /backend/v1/nfse/consultar/{id} do hook
+  // nfse_emit.js): pergunta o status da nota ao provedor ATIVO (Emitfy ou
+  // Focus NFe) e grava o resultado na cobrança — 'processando' vira 'emitida'
+  // (número, data e código verificador) ou 'erro' com a mensagem de rejeição.
+  // Sempre responde HTTP 200: o resultado vem no campo success/message.
+  const handleConsultarNfse = async (charge: ChargeRecord) => {
+    setConsultingNfseId(charge.id)
+    try {
+      const res = await academyService.consultarNfse(charge.id)
+      if (res.success && res.nfse_status === 'emitida') {
+        const detalhe =
+          res.numero || res.data_emissao
+            ? `NFS-e nº ${res.numero || '?'}${
+                res.data_emissao ? ` — ${formatDateBROrEmpty(res.data_emissao)}` : ''
+              }`
+            : res.message
+        toast({ title: 'NFS-e autorizada!', description: detalhe })
+      } else if (res.success) {
+        toast({
+          title: 'Nota ainda não autorizada',
+          description: res.message || 'A nota segue em processamento no provedor.',
+        })
+      } else {
+        toast({
+          title: 'Nota rejeitada pelo provedor',
+          description: res.message || 'Veja o erro no status da nota.',
+          variant: 'destructive',
+        })
+      }
+      loadData()
+    } catch (err: unknown) {
+      const msg = getErrorMessage(err)
+      toast({
+        title: 'Erro ao consultar a NFS-e',
+        description: msg,
+        variant: 'destructive',
+      })
+    } finally {
+      setConsultingNfseId(null)
+    }
+  }
+
   const handleRefund = async (chargeId: string) => {
     try {
       await academyService.refundCharge(chargeId)
@@ -784,9 +834,11 @@ export default function Charges() {
                         <Button
                           size="sm"
                           variant="outline"
-                          disabled={reemittingNfseId === charge.id}
+                          disabled={
+                            reemittingNfseId === charge.id || consultingNfseId === charge.id
+                          }
                           onClick={() => handleReemitirNfse(charge)}
-                          title="Tentar emitir a NFS-e novamente pela Focus NFe"
+                          title="Tentar emitir a NFS-e novamente pelo provedor ativo"
                           className="h-6 px-2 text-[10px] font-semibold text-[#0F1B3D] border-[#E0E4EA] hover:bg-slate-50 rounded-lg flex items-center gap-1"
                         >
                           {reemittingNfseId === charge.id ? (
@@ -795,6 +847,27 @@ export default function Charges() {
                             <RotateCcw className="w-3 h-3" />
                           )}
                           Reemitir NFS-e
+                        </Button>
+                      )}
+                      {/* Consultar NFS-e: pergunta o status da nota ao provedor
+                          ATIVO (Emitfy ou Focus NFe) e atualiza o badge. */}
+                      {nfseNeedsReemit && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={
+                            consultingNfseId === charge.id || reemittingNfseId === charge.id
+                          }
+                          onClick={() => handleConsultarNfse(charge)}
+                          title="Consultar o status da nota no provedor"
+                          className="h-6 px-2 text-[10px] font-semibold text-[#0F1B3D] border-[#E0E4EA] hover:bg-slate-50 rounded-lg flex items-center gap-1"
+                        >
+                          {consultingNfseId === charge.id ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <Search className="w-3 h-3" />
+                          )}
+                          Consultar NFS-e
                         </Button>
                       )}
                     </div>
