@@ -25,10 +25,12 @@
 //   Headers X-Api-Key, X-Api-Secret e Idempotency-Key='nfse-charge-'+id
 //   (mesma referência fixa: repetir não duplica a nota).
 //   Corpo: serviceDescription, amount, cityServiceCode (settings
-//   emitfy_codigo_servico_municipal), federalServiceCode (item LC 116 salvo
-//   em nfse_prestador_item_lista_servico), nbs (código NBS de 9 dígitos da
-//   reforma — settings emitfy_nbs, exigido pela Emissor Nacional; doc da
-//   Emitfy: campo canônico `nbs`, alias legado `nbsCode`),
+//   emitfy_codigo_servico_municipal), federalServiceCode (item LC 116, 6
+//   dígitos — settings emitfy_item_lc116; campo da EMITFY, distinto do
+//   nfse_prestador_item_lista_servico da Focus; vazio = NÃO enviado e a
+//   Emitfy usa o padrão do cadastro da empresa), nbs (código NBS de 9
+//   dígitos da reforma — settings emitfy_nbs, exigido pela Emissor
+//   Nacional; doc da Emitfy: campo canônico `nbs`, alias legado `nbsCode`),
 //   iss.rate (emitfy_iss_aliquota) e borrower {name, taxId (CPF), email,
 //   address {street, number, complement, district, city, state, zipcode}} do
 //   responsável — address montado campo a campo, só quando não vazio, SEM
@@ -285,14 +287,17 @@ onRecordUpdate((e) => {
     var emCityCode = trim(settingsValue(e.app, 'emitfy_codigo_servico_municipal'))
     var emRateRaw = trim(settingsValue(e.app, 'emitfy_iss_aliquota')).replace(',', '.')
     var emRate = Number(emRateRaw)
-    var emItem = trim(settingsValue(e.app, 'nfse_prestador_item_lista_servico'))
+    // Item LC 116 (cTribNac, 6 dígitos) — settings emitfy_item_lc116, campo da
+    // EMITFY (federalServiceCode). NÃO é o nfse_prestador_item_lista_servico,
+    // que é campo da Focus (o valor '122051200' salvo lá é um NBS inválido
+    // aqui). Opcional: vazio = não enviar (Emitfy usa o padrão da empresa).
+    var emItem = onlyDigits(settingsValue(e.app, 'emitfy_item_lc116')).substring(0, 6)
     var emNbs = onlyDigits(settingsValue(e.app, 'emitfy_nbs'))
     var emMissing = []
     if (emKey === '' || emSecret === '' || emCompany === '') {
       emMissing.push('API key, API secret e company ID')
     }
     if (emCityCode === '') emMissing.push('código do serviço municipal')
-    if (emItem === '') emMissing.push('item da lista de serviço (LC 116)')
     if (emNbs === '') emMissing.push('código NBS (9 dígitos)')
     if (emRateRaw === '' || !(emRate >= 0)) emMissing.push('alíquota do ISS')
     if (emMissing.length > 0) {
@@ -309,7 +314,6 @@ onRecordUpdate((e) => {
       serviceDescription: discriminacao,
       amount: amount,
       cityServiceCode: emCityCode,
-      federalServiceCode: emItem,
       // Código NBS de 9 dígitos (Emissor Nacional / reforma) — settings
       // emitfy_nbs; doc da Emitfy: campo canônico `nbs`.
       nbs: emNbs,
@@ -321,6 +325,9 @@ onRecordUpdate((e) => {
     }
     var emCpf = onlyDigits(guardianCpf)
     if (emCpf !== '') emBody.borrower.taxId = emCpf
+    // federalServiceCode (item LC 116) só quando preenchido — sem ele a Emitfy
+    // usa o item cadastrado na empresa.
+    if (emItem !== '') emBody.federalServiceCode = emItem
 
     // Endereço do tomador no borrower.address — mesma fonte do caminho Focus
     // (students: cep/street/street_number/complement/neighborhood/city/uf,
@@ -337,6 +344,11 @@ onRecordUpdate((e) => {
     if (emCep !== '') emAddress.zipcode = emCep
     var emAddressKeys = Object.keys(emAddress)
     if (emAddressKeys.length > 0) emBody.borrower.address = emAddress
+    // Observabilidade do item e do endereço no log do hook (sem segredos):
+    // 'fsc=-' confirma que federalServiceCode NÃO foi enviado; 'address=nao'
+    // indica cadastro do responsável sem endereço estruturado (migration 0016).
+    var emFscLog = emItem !== '' ? emItem : '-'
+    var emAddrLog = emAddressKeys.length > 0 ? 'sim' : 'nao'
 
     record.set('nfse_status', 'enviando')
     record.set('nfse_erro', '')
@@ -387,6 +399,10 @@ onRecordUpdate((e) => {
         chargeId +
         ' status=' +
         record.getString('nfse_status') +
+        ' fsc=' +
+        emFscLog +
+        ' address=' +
+        emAddrLog +
         ' msg=' +
         (record.getString('nfse_erro') !== '' ? record.getString('nfse_erro') : 'ok'),
     )
@@ -832,14 +848,17 @@ routerAdd('POST', '/backend/v1/nfse/reemitir/{id}', (e) => {
       var emCityCode = trim(settingsValue(e.app, 'emitfy_codigo_servico_municipal'))
       var emRateRaw = trim(settingsValue(e.app, 'emitfy_iss_aliquota')).replace(',', '.')
       var emRate = Number(emRateRaw)
-      var emItem = trim(settingsValue(e.app, 'nfse_prestador_item_lista_servico'))
+      // Item LC 116 (cTribNac, 6 dígitos) — settings emitfy_item_lc116, campo
+      // da EMITFY (federalServiceCode). NÃO é o
+      // nfse_prestador_item_lista_servico, que é campo da Focus. Opcional:
+      // vazio = não enviar (Emitfy usa o padrão da empresa).
+      var emItem = onlyDigits(settingsValue(e.app, 'emitfy_item_lc116')).substring(0, 6)
       var emNbs = onlyDigits(settingsValue(e.app, 'emitfy_nbs'))
       var emMissing = []
       if (emKey === '' || emSecret === '' || emCompany === '') {
         emMissing.push('API key, API secret e company ID')
       }
       if (emCityCode === '') emMissing.push('código do serviço municipal')
-      if (emItem === '') emMissing.push('item da lista de serviço (LC 116)')
       if (emNbs === '') emMissing.push('código NBS (9 dígitos)')
       if (emRateRaw === '' || !(emRate >= 0)) emMissing.push('alíquota do ISS')
       if (emMissing.length > 0) {
@@ -856,7 +875,6 @@ routerAdd('POST', '/backend/v1/nfse/reemitir/{id}', (e) => {
         serviceDescription: discriminacao,
         amount: amount,
         cityServiceCode: emCityCode,
-        federalServiceCode: emItem,
         // Código NBS de 9 dígitos (Emissor Nacional / reforma) — settings
         // emitfy_nbs; doc da Emitfy: campo canônico `nbs`.
         nbs: emNbs,
@@ -868,6 +886,9 @@ routerAdd('POST', '/backend/v1/nfse/reemitir/{id}', (e) => {
       }
       var emCpf = onlyDigits(guardianCpf)
       if (emCpf !== '') emBody.borrower.taxId = emCpf
+      // federalServiceCode (item LC 116) só quando preenchido — sem ele a
+      // Emitfy usa o item cadastrado na empresa.
+      if (emItem !== '') emBody.federalServiceCode = emItem
 
       // Endereço do tomador no borrower.address — mesma fonte do caminho
       // Focus (students: cep/street/street_number/complement/neighborhood/
@@ -884,6 +905,11 @@ routerAdd('POST', '/backend/v1/nfse/reemitir/{id}', (e) => {
       if (emCep !== '') emAddress.zipcode = emCep
       var emAddressKeys = Object.keys(emAddress)
       if (emAddressKeys.length > 0) emBody.borrower.address = emAddress
+      // Observabilidade no log (sem segredos): 'fsc=-' confirma que
+      // federalServiceCode NÃO foi enviado; 'address=nao' indica cadastro do
+      // responsável sem endereço estruturado (migration 0016).
+      var emFscLog = emItem !== '' ? emItem : '-'
+      var emAddrLog = emAddressKeys.length > 0 ? 'sim' : 'nao'
 
       charge.set('nfse_status', 'enviando')
       charge.set('nfse_erro', '')
@@ -946,7 +972,14 @@ routerAdd('POST', '/backend/v1/nfse/reemitir/{id}', (e) => {
       charge.set('nfse_message', 'A Emitfy aceitou a nota e está processando a autorização.')
       charge.set('nfse_erro', '')
       saveCharge(charge)
-      console.log('[nfse-reemitir] emitfy charge=' + chargeId + ' na fila')
+      console.log(
+        '[nfse-reemitir] emitfy charge=' +
+          chargeId +
+          ' na fila fsc=' +
+          emFscLog +
+          ' address=' +
+          emAddrLog,
+      )
       return e.json(200, {
         success: true,
         nfse_status: 'pendente',

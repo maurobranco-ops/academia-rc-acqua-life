@@ -50,6 +50,10 @@ export const NFSE_SETTINGS = {
   // Código NBS de 9 dígitos (reforma/Emissor Nacional) — lido PELO MESMO
   // NOME pelo hook de emissão (pocketbase/hooks/nfse_emit.js). Não renomear.
   emitfyNbs: 'emitfy_nbs',
+  // Item da LC 116 (cTribNac, 6 dígitos, ex.: 060401 = natação) — lido PELO
+  // MESMO NOME pelo hook de emissão (pocketbase/hooks/nfse_emit.js) como
+  // federalServiceCode. Campo da Emitfy; o itemListaServico abaixo é da Focus.
+  emitfyItemLc116: 'emitfy_item_lc116',
   razaoSocial: 'nfse_prestador_razao_social',
   cnae: 'nfse_prestador_cnae',
   regimeTributario: 'nfse_prestador_regime_tributario',
@@ -211,6 +215,12 @@ export function NfseSettingsTab({ settings, onUpdateSetting, onReload }: NfseSet
       updates.push([
         NFSE_SETTINGS.emitfyNbs,
         onlyDigitsNfse(settings[NFSE_SETTINGS.emitfyNbs] || '').slice(0, 9),
+      ])
+      // Item LC 116 (6 dígitos): só dígitos — o hook lê esta chave como
+      // federalServiceCode. Vazio grava vazio (campo comum, não segredo).
+      updates.push([
+        NFSE_SETTINGS.emitfyItemLc116,
+        onlyDigitsNfse(settings[NFSE_SETTINGS.emitfyItemLc116] || '').slice(0, 6),
       ])
       updates.push([
         NFSE_SETTINGS.emitfyIssAliquota,
@@ -468,6 +478,30 @@ export function NfseSettingsTab({ settings, onUpdateSetting, onReload }: NfseSet
                 <p className="text-[11px] text-[#6C757D]">
                   Exigido pela NFS-e nacional (reforma). Enviado no campo <code>nbs</code> do item
                   da nota. Natação/educação desportiva = 122051200 — confirme com a contadora.
+                </p>
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="emitfy-item-lc116" className="font-semibold text-[#1E2A3A]">
+                  Item LC 116 (6 dígitos)
+                </Label>
+                <Input
+                  id="emitfy-item-lc116"
+                  value={settings[NFSE_SETTINGS.emitfyItemLc116] || ''}
+                  onChange={(e) =>
+                    onUpdateSetting(
+                      NFSE_SETTINGS.emitfyItemLc116,
+                      onlyDigitsNfse(e.target.value).slice(0, 6),
+                    )
+                  }
+                  inputMode="numeric"
+                  autoComplete="off"
+                  placeholder="Ex.: 060401 (natação)"
+                  className="font-mono focus-visible:ring-[#D4AF37]"
+                />
+                <p className="text-[11px] text-[#6C757D]">
+                  Item da Lei Complementar 116/2003 (cTribNac), enviado como{' '}
+                  <code>federalServiceCode</code>. Natação = 060401. Vazio = a Emitfy usa o padrão
+                  do cadastro da empresa.
                 </p>
               </div>
               <div className="space-y-1">
