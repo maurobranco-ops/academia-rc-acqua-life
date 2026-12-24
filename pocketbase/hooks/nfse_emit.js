@@ -204,6 +204,112 @@ onRecordUpdate((e) => {
     return trim(v).replace(/[^0-9]/g, '')
   }
 
+  // Fallback de endereço legado: quando os campos estruturados (migration
+  // 0016) estão vazios e `students.address` (texto do Bubble) existe, faz o
+  // parse do texto — MESMA lógica da migration 1733000009 — e devolve só os
+  // campos que faltam. NÃO sobrescreve campo preenchido.
+  function parseLegacyAddress(raw) {
+    var res = {
+      cep: '',
+      street: '',
+      streetNumber: '',
+      complement: '',
+      neighborhood: '',
+      city: '',
+      uf: '',
+    }
+    var text = trim(raw)
+    if (text === '') return res
+    var UFS = ',AC,AL,AP,AM,BA,CE,DF,ES,GO,MA,MT,MS,MG,PA,PB,PR,PE,PI,RJ,RN,RS,RO,RR,SC,SP,SE,TO,'
+    var cepMatch = text.match(/(\d{5})[-\s]?(\d{3})/)
+    if (cepMatch) {
+      res.cep = cepMatch[1] + cepMatch[2]
+      text = text.replace(/,?\s*CEP:?\s*\d{5}-?\d{3}/i, '')
+      text = text.replace(/[,\s]+\d{5}-?\d{3}\s*$/, '')
+      text = text.trim()
+    }
+    var segments = text.split(',')
+    var cityIdx = -1
+    for (var s = 0; s < segments.length; s++) {
+      var segTrim = segments[s].trim()
+      var mSlash = segTrim.match(/^(.+?)\s*\/\s*([A-Za-z]{2})$/)
+      var mDash = segTrim.match(/^(.+?)\s+[-–]\s*([A-Za-z]{2})$/)
+      var mCity = mSlash || mDash
+      if (mCity && mCity[1].trim() !== '') {
+        var ufCand = mCity[2].toUpperCase()
+        if (UFS.indexOf(',' + ufCand + ',') >= 0) {
+          res.city = mCity[1].trim()
+          res.uf = ufCand
+          cityIdx = s
+          break
+        }
+      }
+    }
+    if (cityIdx >= 0) {
+      text = segments.slice(0, cityIdx).join(',')
+    }
+    var numIdx = -1
+    var mMarker = text.match(/[Nn][.\s]?[º°]/)
+    if (mMarker) {
+      numIdx = mMarker.index
+    } else {
+      var mNo = text.match(/\b[Nn][oO]\.?\s+(?=\d)/)
+      if (mNo) numIdx = mNo.index
+    }
+    if (numIdx >= 0) {
+      res.street = text
+        .substring(0, numIdx)
+        .replace(/[,;\s]+$/, '')
+        .trim()
+      var resto = text.substring(numIdx)
+      resto = resto.replace(/^[Nn][.\s]?[º°]\s*/, '')
+      resto = resto.replace(/^[Nn][oO]\.?\s+/, '')
+      resto = resto.trim()
+      if (/^s\/?n/i.test(resto)) {
+        res.streetNumber = 's/n'
+        resto = resto.replace(/^s\/?n[.\sº°]*/i, '')
+      } else {
+        var mNum = resto.match(/^([0-9]+[A-Za-z]?)/)
+        if (mNum) {
+          res.streetNumber = mNum[1]
+          resto = resto.substring(mNum[1].length)
+        }
+      }
+      var mComp = resto.match(/^\s*[-–]\s*([^,]+)/)
+      if (mComp && mComp[1].trim() !== '') {
+        var compCandidate = mComp[1].trim()
+        var compLower = compCandidate.toLowerCase()
+        var isComp =
+          /^(casa|apt|apto|apartamento|sala|bloco|quadra|lote|fundos|andar|sl|km|torre)/.test(
+            compLower,
+          ) || compCandidate.length <= 15
+        if (isComp) {
+          res.complement = compCandidate
+          resto = resto.substring(mComp[0].length)
+        }
+      }
+      resto = resto.replace(/^[\s,;\-–]+/, '')
+      if (resto.trim() !== '') {
+        var nb = resto.split(',')[0].trim()
+        if (nb !== '') res.neighborhood = nb
+      }
+    } else {
+      var parts = text.split(',')
+      res.street = parts[0].replace(/[,;\s]+$/, '').trim()
+      if (parts.length > 1) {
+        var mNumSeg = parts[1].match(/^\s*([0-9]{1,6}[A-Za-z]?)\s*([-–]\s*[^,]+)?$/)
+        if (mNumSeg) {
+          res.streetNumber = mNumSeg[1]
+          if (mNumSeg[2]) res.complement = mNumSeg[2].replace(/^[-–]\s*/, '').trim()
+          if (parts.length > 2 && parts[2].trim() !== '') res.neighborhood = parts[2].trim()
+        } else if (parts[1].trim() !== '') {
+          res.neighborhood = parts[1].trim()
+        }
+      }
+    }
+    return res
+  }
+
   // Credenciais da Emitfy POR AMBIENTE: o conjunto é escolhido pelo ambiente
   // salvo (emitfy_ambiente → prefixo emitfy_sandbox_/emitfy_prod_). Se o
   // conjunto do ambiente ativo estiver incompleto, cai no FALLBACK das chaves
@@ -288,6 +394,7 @@ onRecordUpdate((e) => {
   var guardianCodMunicipio = ''
   var guardianUf = ''
   var guardianCity = ''
+  var guardianAddressLegacy = ''
   var chargeDescription = record.getString('description')
   try {
     var student = e.app.findRecordById('students', record.getString('student_id'))
@@ -303,9 +410,45 @@ onRecordUpdate((e) => {
     guardianCodMunicipio = student.getString('codigo_municipio')
     guardianUf = student.getString('uf')
     guardianCity = student.getString('city')
+    guardianAddressLegacy = student.getString('address')
   } catch (errStudent) {
     console.log('[nfse-emit] aluno da cobrança ' + chargeId + ': ' + errStudent)
   }
+
+  // Fallback de endereço: alunos importados do Bubble têm o endereço apenas
+  // no texto legado students.address (campos estruturados da migration 0016
+  // vazios). Parseia o texto e completa SOMENTE os campos vazios — nunca
+  // sobrescreve o que veio estruturado. Mesmo parse do backfill (migration
+  // 1733000009). Helper EMBUTIDO no callback (goja: top-level invisível).
+  if (guardianAddressLegacy !== '') {
+    var addrFallback =
+      guardianCep === '' ||
+      guardianLogradouro === '' ||
+      guardianNumero === '' ||
+      guardianBairro === '' ||
+      guardianCity === '' ||
+      guardianUf === ''
+    if (addrFallback) {
+      var parsedAddr = parseLegacyAddress(guardianAddressLegacy)
+      if (guardianCep === '' && parsedAddr.cep !== '') guardianCep = parsedAddr.cep
+      if (guardianLogradouro === '' && parsedAddr.street !== '') {
+        guardianLogradouro = parsedAddr.street
+      }
+      if (guardianNumero === '' && parsedAddr.streetNumber !== '') {
+        guardianNumero = parsedAddr.streetNumber
+      }
+      if (guardianComplemento === '' && parsedAddr.complement !== '') {
+        guardianComplemento = parsedAddr.complement
+      }
+      if (guardianBairro === '' && parsedAddr.neighborhood !== '') {
+        guardianBairro = parsedAddr.neighborhood
+      }
+      if (guardianCity === '' && parsedAddr.city !== '') guardianCity = parsedAddr.city
+      if (guardianUf === '' && parsedAddr.uf !== '') guardianUf = parsedAddr.uf
+      console.log('[nfse-emit] fallback endereço legado charge=' + chargeId + ' aplicado')
+    }
+  }
+
   if (guardianName === '') guardianName = studentName
   if (guardianName === '') guardianName = 'Consumidor Final'
 
@@ -877,6 +1020,7 @@ routerAdd('POST', '/backend/v1/nfse/reemitir/{id}', (e) => {
     var guardianCodMunicipio = ''
     var guardianUf = ''
     var guardianCity = ''
+    var guardianAddressLegacy = ''
     var chargeDescription = charge.getString('description')
     try {
       var student = e.app.findRecordById('students', charge.getString('student_id'))
@@ -892,9 +1036,158 @@ routerAdd('POST', '/backend/v1/nfse/reemitir/{id}', (e) => {
       guardianCodMunicipio = student.getString('codigo_municipio')
       guardianUf = student.getString('uf')
       guardianCity = student.getString('city')
+      guardianAddressLegacy = student.getString('address')
     } catch (errStudent) {
       console.log('[nfse-reemitir] aluno da cobrança ' + chargeId + ': ' + errStudent)
     }
+
+    // Fallback de endereço: mesmo parse do texto legado (ver hook de quitação)
+    // — completa SOMENTE os campos vazios, nunca sobrescreve. Helper embutido.
+    if (guardianAddressLegacy !== '') {
+      var addrFallback2 =
+        guardianCep === '' ||
+        guardianLogradouro === '' ||
+        guardianNumero === '' ||
+        guardianBairro === '' ||
+        guardianCity === '' ||
+        guardianUf === ''
+      if (addrFallback2) {
+        var parsedAddr2 = parseLegacyAddress(guardianAddressLegacy)
+        if (guardianCep === '' && parsedAddr2.cep !== '') guardianCep = parsedAddr2.cep
+        if (guardianLogradouro === '' && parsedAddr2.street !== '') {
+          guardianLogradouro = parsedAddr2.street
+        }
+        if (guardianNumero === '' && parsedAddr2.streetNumber !== '') {
+          guardianNumero = parsedAddr2.streetNumber
+        }
+        if (guardianComplemento === '' && parsedAddr2.complement !== '') {
+          guardianComplemento = parsedAddr2.complement
+        }
+        if (guardianBairro === '' && parsedAddr2.neighborhood !== '') {
+          guardianBairro = parsedAddr2.neighborhood
+        }
+        if (guardianCity === '' && parsedAddr2.city !== '') guardianCity = parsedAddr2.city
+        if (guardianUf === '' && parsedAddr2.uf !== '') guardianUf = parsedAddr2.uf
+        console.log('[nfse-reemitir] fallback endereço legado charge=' + chargeId + ' aplicado')
+      }
+    }
+
+    // ==== parse do endereço legado (embutido — igual à migration 1733000009) ==
+    function parseLegacyAddress(raw) {
+      var result = {
+        cep: '',
+        street: '',
+        streetNumber: '',
+        complement: '',
+        neighborhood: '',
+        city: '',
+        uf: '',
+      }
+      var text = String(raw === undefined || raw === null ? '' : raw).trim()
+      if (text === '') return result
+
+      var UFS = ',AC,AL,AP,AM,BA,CE,DF,ES,GO,MA,MT,MS,MG,PA,PB,PR,PE,PI,RJ,RN,RS,RO,RR,SC,SP,SE,TO,'
+
+      // CEP: primeiro grupo de 8 dígitos, com ou sem hífen.
+      var cepMatch = text.match(/(\d{5})[-\s]?(\d{3})/)
+      if (cepMatch) {
+        result.cep = cepMatch[1] + cepMatch[2]
+        text = text.replace(/,?\s*CEP:?\s*\d{5}-?\d{3}/i, '')
+        text = text.replace(/[,\s]+\d{5}-?\d{3}\s*$/, '')
+        text = text.trim()
+      }
+
+      // Cidade/UF: "Cidade/UF" ou "Cidade - UF" (UF = par válido da lista).
+      var segments = text.split(',')
+      var cityIdx = -1
+      for (var s = segments.length - 1; s >= 0; s--) {
+        var segTrim = segments[s].trim()
+        var mSlash = segTrim.match(/^(.+?)\s*\/\s*([A-Za-z]{2})$/)
+        var mDash = segTrim.match(/^(.+?)\s+[-–]\s*([A-Za-z]{2})$/)
+        var mCity = mSlash || mDash
+        if (mCity && mCity[1].trim() !== '') {
+          var ufCand = mCity[2].toUpperCase()
+          if (UFS.indexOf(',' + ufCand + ',') >= 0) {
+            result.city = mCity[1].trim()
+            result.uf = ufCand
+            cityIdx = s
+            break
+          }
+        }
+      }
+      if (cityIdx >= 0) {
+        text = segments.slice(0, cityIdx).join(',')
+      }
+
+      // Logradouro + número + complemento + bairro.
+      var numIdx = -1
+      var mMarker = text.match(/[Nn][.\s]?[º°]/)
+      if (mMarker) {
+        numIdx = mMarker.index
+      } else {
+        var mNo = text.match(/\b[Nn][oO]\.?\s+(?=\d)/)
+        if (mNo) numIdx = mNo.index
+      }
+
+      if (numIdx >= 0) {
+        result.street = text
+          .substring(0, numIdx)
+          .replace(/[,;\s]+$/, '')
+          .trim()
+        var resto = text.substring(numIdx)
+        resto = resto.replace(/^[Nn][.\s]?[º°]\s*/, '')
+        resto = resto.replace(/^[Nn][oO]\.?\s+/, '')
+        resto = resto.trim()
+        if (/^s\/?n/i.test(resto)) {
+          result.streetNumber = 's/n'
+          resto = resto.replace(/^s\/?n[.\sº°]*/i, '')
+        } else {
+          var mNum = resto.match(/^([0-9]+[A-Za-z]?)/)
+          if (mNum) {
+            result.streetNumber = mNum[1]
+            resto = resto.substring(mNum[1].length)
+          }
+        }
+        var mComp = resto.match(/^\s*[-–]\s*([^,]+)/)
+        if (mComp && mComp[1].trim() !== '') {
+          var compCandidate = mComp[1].trim()
+          var compLower = compCandidate.toLowerCase()
+          var isComp =
+            /^(casa|apt|apto|apartamento|sala|bloco|quadra|lote|fundos|andar|sl|km|torre)/.test(
+              compLower,
+            ) || compCandidate.length <= 15
+          if (isComp) {
+            result.complement = compCandidate
+            resto = resto.substring(mComp[0].length)
+          }
+        }
+        resto = resto.replace(/^[\s,;\-–]+/, '')
+        if (result.neighborhood === '' && resto.trim() !== '') {
+          var nb = resto.split(',')[0].trim()
+          if (nb !== '') result.neighborhood = nb
+        }
+      } else {
+        var parts = text.split(',')
+        result.street = parts[0].replace(/[,;\s]+$/, '').trim()
+        if (parts.length > 1) {
+          var mNumSeg = parts[1].match(/^\s*([0-9]{1,6}[A-Za-z]?)\s*([-–]\s*[^,]+)?$/)
+          if (mNumSeg) {
+            result.streetNumber = mNumSeg[1]
+            if (mNumSeg[2] && result.complement === '') {
+              result.complement = mNumSeg[2].replace(/^[-–]\s*/, '').trim()
+            }
+            if (parts.length > 2 && parts[2].trim() !== '') {
+              result.neighborhood = parts[2].trim()
+            }
+          } else if (parts[1].trim() !== '') {
+            result.neighborhood = parts[1].trim()
+          }
+        }
+      }
+
+      return result
+    }
+
     if (guardianName === '') guardianName = studentName
     if (guardianName === '') guardianName = 'Consumidor Final'
 
