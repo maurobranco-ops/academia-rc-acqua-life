@@ -29,8 +29,10 @@
 //   em nfse_prestador_item_lista_servico), nbs (código NBS de 9 dígitos da
 //   reforma — settings emitfy_nbs, exigido pela Emissor Nacional; doc da
 //   Emitfy: campo canônico `nbs`, alias legado `nbsCode`),
-//   iss.rate (emitfy_iss_aliquota) e borrower {name, taxId (CPF), email} do
-//   responsável.
+//   iss.rate (emitfy_iss_aliquota) e borrower {name, taxId (CPF), email,
+//   address {street, number, complement, district, city, state, zipcode}} do
+//   responsável — address montado campo a campo, só quando não vazio, SEM
+//   cityCode/ibge (a API da Emitfy devolve 422 quando eles vão no corpo).
 //   Resposta 200 = nota na FILA → nfse_status='pendente' e o id da Emitfy em
 //   nfse_provider_id. A autorização NÃO volta no POST: a consulta
 //   POST /backend/v1/nfse/consultar/{id} faz GET {base}/companies/{companyId}
@@ -241,6 +243,7 @@ onRecordUpdate((e) => {
   var guardianBairro = ''
   var guardianCodMunicipio = ''
   var guardianUf = ''
+  var guardianCity = ''
   var chargeDescription = record.getString('description')
   try {
     var student = e.app.findRecordById('students', record.getString('student_id'))
@@ -255,6 +258,7 @@ onRecordUpdate((e) => {
     guardianBairro = student.getString('neighborhood')
     guardianCodMunicipio = student.getString('codigo_municipio')
     guardianUf = student.getString('uf')
+    guardianCity = student.getString('city')
   } catch (errStudent) {
     console.log('[nfse-emit] aluno da cobrança ' + chargeId + ': ' + errStudent)
   }
@@ -317,6 +321,22 @@ onRecordUpdate((e) => {
     }
     var emCpf = onlyDigits(guardianCpf)
     if (emCpf !== '') emBody.borrower.taxId = emCpf
+
+    // Endereço do tomador no borrower.address — mesma fonte do caminho Focus
+    // (students: cep/street/street_number/complement/neighborhood/city/uf,
+    // migration 0016). Cada campo só quando não vazio; CEP só dígitos. SEM
+    // cityCode/ibge: a API da Emitfy devolve 422 com eles no corpo.
+    var emAddress = {}
+    if (guardianLogradouro !== '') emAddress.street = guardianLogradouro
+    if (guardianNumero !== '') emAddress.number = guardianNumero
+    if (guardianComplemento !== '') emAddress.complement = guardianComplemento
+    if (guardianBairro !== '') emAddress.district = guardianBairro
+    if (guardianCity !== '') emAddress.city = guardianCity
+    if (guardianUf !== '') emAddress.state = guardianUf
+    var emCep = onlyDigits(guardianCep)
+    if (emCep !== '') emAddress.zipcode = emCep
+    var emAddressKeys = Object.keys(emAddress)
+    if (emAddressKeys.length > 0) emBody.borrower.address = emAddress
 
     record.set('nfse_status', 'enviando')
     record.set('nfse_erro', '')
@@ -771,6 +791,7 @@ routerAdd('POST', '/backend/v1/nfse/reemitir/{id}', (e) => {
     var guardianBairro = ''
     var guardianCodMunicipio = ''
     var guardianUf = ''
+    var guardianCity = ''
     var chargeDescription = charge.getString('description')
     try {
       var student = e.app.findRecordById('students', charge.getString('student_id'))
@@ -785,6 +806,7 @@ routerAdd('POST', '/backend/v1/nfse/reemitir/{id}', (e) => {
       guardianBairro = student.getString('neighborhood')
       guardianCodMunicipio = student.getString('codigo_municipio')
       guardianUf = student.getString('uf')
+      guardianCity = student.getString('city')
     } catch (errStudent) {
       console.log('[nfse-reemitir] aluno da cobrança ' + chargeId + ': ' + errStudent)
     }
@@ -846,6 +868,22 @@ routerAdd('POST', '/backend/v1/nfse/reemitir/{id}', (e) => {
       }
       var emCpf = onlyDigits(guardianCpf)
       if (emCpf !== '') emBody.borrower.taxId = emCpf
+
+      // Endereço do tomador no borrower.address — mesma fonte do caminho
+      // Focus (students: cep/street/street_number/complement/neighborhood/
+      // city/uf, migration 0016). Cada campo só quando não vazio; CEP só
+      // dígitos. SEM cityCode/ibge: a API da Emitfy devolve 422 com eles.
+      var emAddress = {}
+      if (guardianLogradouro !== '') emAddress.street = guardianLogradouro
+      if (guardianNumero !== '') emAddress.number = guardianNumero
+      if (guardianComplemento !== '') emAddress.complement = guardianComplemento
+      if (guardianBairro !== '') emAddress.district = guardianBairro
+      if (guardianCity !== '') emAddress.city = guardianCity
+      if (guardianUf !== '') emAddress.state = guardianUf
+      var emCep = onlyDigits(guardianCep)
+      if (emCep !== '') emAddress.zipcode = emCep
+      var emAddressKeys = Object.keys(emAddress)
+      if (emAddressKeys.length > 0) emBody.borrower.address = emAddress
 
       charge.set('nfse_status', 'enviando')
       charge.set('nfse_erro', '')
