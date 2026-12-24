@@ -21,6 +21,7 @@ import {
   Link2,
   MessageCircle,
   CheckCircle2,
+  RotateCcw,
 } from 'lucide-react'
 import {
   DropdownMenu,
@@ -67,6 +68,7 @@ import { StudentHealthTab } from '@/components/StudentHealthTab'
 import { UpdateLinkDialog } from '@/components/UpdateLinkDialog'
 import { FichaPendenteBadge } from '@/components/FichaPendenteBadge'
 import { sendChargeWhatsApp, formatWhatsAppSentStamp } from '@/lib/whatsappCharge'
+import { canReemitirNfse, reemitirNfseComFeedback } from '@/lib/nfseCharge'
 
 export default function StudentDetail() {
   const { id } = useParams<{ id: string }>()
@@ -106,6 +108,20 @@ export default function StudentDetail() {
   // "Cobrar no WhatsApp" — click-to-chat com o responsável + registro do envio
   const [sendingWaId, setSendingWaId] = useState<string | null>(null)
   const [settingsMap, setSettingsMap] = useState<Record<string, string>>({})
+
+  // "Reemitir NFS-e" na aba Cobranças & Pagamentos — mesma chamada/feedback
+  // do /cobrancas, via helper compartilhado (src/lib/nfseCharge.tsx).
+  const [reemittingNfseId, setReemittingNfseId] = useState<string | null>(null)
+  const handleReemitirNfse = async (charge: ChargeRecord) => {
+    setReemittingNfseId(charge.id)
+    await reemitirNfseComFeedback(charge, {
+      toast,
+      onDone: () => {
+        loadData()
+        setReemittingNfseId(null)
+      },
+    })
+  }
 
   // Delete modal state
   // Diálogo "Link de atualização" (autocadastro do aluno sem login)
@@ -953,6 +969,26 @@ export default function StudentDetail() {
                           </td>
                           <td className="px-4 py-3.5 text-right">
                             <div className="inline-flex items-center gap-1.5">
+                              {/* Reemitir NFS-e: só em cobrança PAGA com valor > 0
+                                  cuja nota ficou pendente/erro/não solicitada —
+                                  nunca em cancelada ou valor zero (mostra "—"). */}
+                              {isPaga && canReemitirNfse(c) && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={reemittingNfseId === c.id}
+                                  onClick={() => handleReemitirNfse(c)}
+                                  title="Tentar emitir a NFS-e novamente pelo provedor ativo"
+                                  className="h-7 text-xs font-semibold text-[#0F1B3D] border-[#E0E4EA] hover:bg-[#F5F7FA] rounded-lg inline-flex items-center gap-1.5"
+                                >
+                                  {reemittingNfseId === c.id ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : (
+                                    <RotateCcw className="w-3 h-3" />
+                                  )}
+                                  Reemitir NFS-e
+                                </Button>
+                              )}
                               {isEmAberto && (
                                 <Button
                                   size="sm"
@@ -990,9 +1026,9 @@ export default function StudentDetail() {
                                 >
                                   <Ban className="w-3 h-3 text-rose-600" /> Cancelar
                                 </Button>
-                              ) : (
+                              ) : !isPaga || !canReemitirNfse(c) ? (
                                 <span className="text-[11px] text-slate-400">—</span>
-                              )}
+                              ) : null}
                             </div>
                           </td>
                         </tr>
