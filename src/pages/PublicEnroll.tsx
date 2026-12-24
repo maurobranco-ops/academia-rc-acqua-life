@@ -11,7 +11,7 @@
 // (listadas da collection classes — leitura pública, sem login) e dia de vencimento
 // da mensalidade (5/10/15/20/25, obrigatório).
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, CheckCircle2, Loader2, Send, UserCheck } from 'lucide-react'
 import { ClientResponseError } from 'pocketbase'
 import pb from '@/lib/pocketbase/client'
@@ -194,6 +194,11 @@ export default function PublicEnroll() {
   const [submitting, setSubmitting] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [submitError, setSubmitError] = useState('')
+  // Guard SÍNCRONO de duplo envio: state não atualiza no mesmo tick, então dois
+  // cliques/toques rápidos (dobrar o dedo no celular) faziam os DOIS handlers
+  // verem submitting === false e disparavam DOIS creates — duplicando a ficha.
+  // A ref bloqueia o segundo envio antes de qualquer await.
+  const submittingRef = useRef(false)
 
   const age = useMemo(() => calcAge(birthDate), [birthDate])
   const isMinor = age !== null && age < 18
@@ -440,7 +445,8 @@ export default function PublicEnroll() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (submitting) return
+    if (submittingRef.current || submitting) return
+    submittingRef.current = true
 
     // CPF com dígitos verificadores inválidos BLOQUEIA o envio (valida antes de
     // ligar o submitting, para o botão não ficar travado com o formulário sujo).
@@ -582,11 +588,19 @@ export default function PublicEnroll() {
         const details = Object.entries(fieldErrors)
           .map(([field, message]) => translateFieldMessage(field, message))
           .filter(Boolean)
+        // Recusa de HOOK (ex.: idempotência contra envio duplicado em
+        // enrollment_dedup.js) chega em response.message com data vazio —
+        // mostrar essa mensagem ao invés da genérica de validação.
+        const hookMessage =
+          err.response?.message && !/failed to create|failed to update/i.test(err.response.message)
+            ? err.response.message
+            : ''
         // Sem detalhe traduzido: mensagem genérica, mas indicando que houve
         // recusa de validação — nunca "erro desconhecido" sem pista.
         msg = details.length
           ? `Não foi possível enviar sua matrícula: ${details.join(' ')}`
-          : 'Não foi possível enviar sua matrícula. Verifique os campos obrigatórios e o tamanho dos arquivos (máximo 10 MB por arquivo) e tente novamente.'
+          : hookMessage ||
+            'Não foi possível enviar sua matrícula. Verifique os campos obrigatórios e o tamanho dos arquivos (máximo 10 MB por arquivo) e tente novamente.'
       } else {
         const raw = getErrorMessage(err)
         msg =
@@ -598,6 +612,7 @@ export default function PublicEnroll() {
       window.scrollTo({ top: 0, behavior: 'smooth' })
     } finally {
       setSubmitting(false)
+      submittingRef.current = false
     }
   }
 
@@ -1227,6 +1242,7 @@ export default function PublicEnroll() {
         <Button
           type="submit"
           disabled={submitting}
+          aria-disabled={submitting}
           className="w-full h-11 bg-[#0F1B3D] hover:bg-[#1a2b57] text-white font-bold"
         >
           {submitting ? (
