@@ -552,18 +552,39 @@ export const academyService = {
       // vencimento = valor cheio, sem desconto. Nunca deixar negativo.
       const PONTUALIDADE_POR_ALUNO = 10
 
-      if (!isOnTime && appliedDiscount > 0) {
-        // Se pago após a data de vencimento, o desconto pré-registrado não se
-        // aplica (valor cheio)
-        effectiveAmount = existingCharge.amount + appliedDiscount
-        appliedDiscount = 0
-      } else if (isOnTime && appliedDiscount <= 0) {
+      if (appliedDiscount > 0) {
+        // Desambiguação do amount na quitação: cobranças da automação/família
+        // nascem CHEIAS com discount_amount pré-registrado (amount = R$ 110,
+        // discount_amount = 10) e precisam do desconto aplicado AGORA; já as
+        // liquidadas pelo valor líquido ficam com amount = mensalidade −
+        // desconto. A mensalidade atual do aluno resolve a ambiguidade.
+        // IMPORTANTE: o hook nfse_emit.js emite a NFS-e pelo amount gravado,
+        // então amount PRECISA ficar com o VALOR EFETIVAMENTE PAGO aqui.
+        const studentFee = existingCharge.expand?.student_id?.monthly_fee || 0
+        const bornNet =
+          studentFee > 0 && Math.abs(existingCharge.amount - (studentFee - appliedDiscount)) < 0.01
+
+        if (!isOnTime) {
+          // Pago após o vencimento: o desconto pré-registrado não se aplica.
+          // Cobrança nascida cheia JÁ está no valor cheio — não somar o
+          // desconto de volta (uma Integral de R$ 110 não vira R$ 120).
+          effectiveAmount = bornNet
+            ? existingCharge.amount + appliedDiscount
+            : existingCharge.amount
+          appliedDiscount = 0
+        } else if (!bornNet) {
+          // Pago em dia com a cobrança no valor CHEIO (ou ambígua): aplica o
+          // desconto pré-registrado agora.
+          effectiveAmount = Math.max(0, existingCharge.amount - appliedDiscount)
+        }
+        // bornNet + pago em dia: o amount já é o valor efetivamente pago.
+      } else if (isOnTime) {
         // Pago em dia sem desconto pré-registrado (é como as cobranças da
         // automação nascem): aplica o desconto de pontualidade por aluno.
         appliedDiscount = Math.min(PONTUALIDADE_POR_ALUNO, existingCharge.amount)
         effectiveAmount = Math.max(0, existingCharge.amount - appliedDiscount)
       }
-      // isOnTime && appliedDiscount > 0: o valor pago já reflete ou mantém o desconto
+      // Pago em dia com desconto e já líquida: valor pago mantido como está.
     }
 
     const updated = await pb.collection('charges').update<ChargeRecord>(id, {

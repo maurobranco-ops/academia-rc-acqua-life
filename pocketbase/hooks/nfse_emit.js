@@ -8,7 +8,8 @@
 // QUANDO EMITE (hook onRecordUpdate em charges):
 //   • a cobrança acabou de ficar status='paga' (transição em_aberto/vencida
 //     → paga) E tem forma de pagamento DIFERENTE de espécie;
-//   • valor (amount, já líquido de desconto) > 0;
+//   • valor efetivamente pago (valorEfetivamentePago — amount com o desconto
+//     de pontualidade refletido) > 0;
 //   • cobrança cancelada NUNCA emite.
 // ESPÉCIE: não emite automaticamente — grava nfse_status='nao_solicitada'
 // (a tela pergunta ao usuário; a rota de reemissão também emite).
