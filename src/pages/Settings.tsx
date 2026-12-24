@@ -522,16 +522,15 @@ export default function Settings() {
       </div>
 
       <Tabs defaultValue="perfil" className="w-full">
-        {/* Mobile: grade de 2 colunas com todas as abas visíveis (sem scroll). md+: linha única com rolagem, como antes. */}
-        <TabsList className="bg-white border border-[#E0E4EA] p-1 rounded-xl mb-6 w-full max-w-full h-auto grid grid-cols-2 gap-1 md:h-10 md:inline-flex md:flex-nowrap md:gap-0 md:overflow-x-auto md:overflow-y-hidden md:whitespace-nowrap">
+        {/* flex-wrap em toda largura: nada fica cortado fora da tela (a barra quebra em 2+ linhas). */}
+        <TabsList className="bg-white border border-[#E0E4EA] p-1 rounded-xl mb-6 w-full max-w-full h-auto flex flex-wrap gap-1 justify-start">
           {SETTINGS_TABS.map((tab) => (
             <TabsTrigger
               key={tab.value}
               value={tab.value}
               className={cn(
-                'data-[state=active]:bg-[#0F1B3D] data-[state=active]:text-white text-xs font-semibold rounded-lg px-2 py-2 min-w-0 w-full gap-1.5 leading-snug whitespace-normal md:whitespace-nowrap md:w-auto md:px-4 md:py-1.5 md:shrink-0 md:leading-normal',
+                'data-[state=active]:bg-[#0F1B3D] data-[state=active]:text-white text-xs font-semibold rounded-lg px-3 py-2 min-w-0 gap-1.5 leading-snug whitespace-nowrap w-auto flex-1 sm:flex-none',
                 tab.danger ? 'data-[state=active]:bg-rose-700' : 'data-[state=active]:bg-[#0F1B3D]',
-                tab.fullWidth && 'col-span-2 md:col-span-1',
               )}
             >
               <tab.icon className="w-3.5 h-3.5 shrink-0" /> {tab.label}
