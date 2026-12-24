@@ -47,6 +47,9 @@ export const NFSE_SETTINGS = {
   emitfyAmbiente: 'emitfy_ambiente',
   emitfyCodigoServicoMunicipal: 'emitfy_codigo_servico_municipal',
   emitfyIssAliquota: 'emitfy_iss_aliquota',
+  // Código NBS de 9 dígitos (reforma/Emissor Nacional) — lido PELO MESMO
+  // NOME pelo hook de emissão (pocketbase/hooks/nfse_emit.js). Não renomear.
+  emitfyNbs: 'emitfy_nbs',
   razaoSocial: 'nfse_prestador_razao_social',
   cnae: 'nfse_prestador_cnae',
   regimeTributario: 'nfse_prestador_regime_tributario',
@@ -203,6 +206,11 @@ export function NfseSettingsTab({ settings, onUpdateSetting, onReload }: NfseSet
       updates.push([
         NFSE_SETTINGS.emitfyCodigoServicoMunicipal,
         (settings[NFSE_SETTINGS.emitfyCodigoServicoMunicipal] || '').trim(),
+      ])
+      // NBS: grava só dígitos (máx. 9) — o hook de emissão lê esta chave.
+      updates.push([
+        NFSE_SETTINGS.emitfyNbs,
+        onlyDigitsNfse(settings[NFSE_SETTINGS.emitfyNbs] || '').slice(0, 9),
       ])
       updates.push([
         NFSE_SETTINGS.emitfyIssAliquota,
@@ -438,6 +446,29 @@ export function NfseSettingsTab({ settings, onUpdateSetting, onReload }: NfseSet
                   placeholder="Código do serviço na prefeitura (cityServiceCode)"
                   className="focus-visible:ring-[#D4AF37]"
                 />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="emitfy-nbs" className="font-semibold text-[#1E2A3A]">
+                  Código NBS (9 dígitos)
+                </Label>
+                <Input
+                  id="emitfy-nbs"
+                  value={settings[NFSE_SETTINGS.emitfyNbs] || ''}
+                  onChange={(e) =>
+                    onUpdateSetting(
+                      NFSE_SETTINGS.emitfyNbs,
+                      onlyDigitsNfse(e.target.value).slice(0, 9),
+                    )
+                  }
+                  inputMode="numeric"
+                  autoComplete="off"
+                  placeholder="Ex.: 122051200 (educação desportiva)"
+                  className="font-mono focus-visible:ring-[#D4AF37]"
+                />
+                <p className="text-[11px] text-[#6C757D]">
+                  Exigido pela NFS-e nacional (reforma). Enviado no campo <code>nbs</code> do item
+                  da nota. Natação/educação desportiva = 122051200 — confirme com a contadora.
+                </p>
               </div>
               <div className="space-y-1">
                 <Label htmlFor="emitfy-iss" className="font-semibold text-[#1E2A3A]">

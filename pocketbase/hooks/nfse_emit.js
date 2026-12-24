@@ -26,8 +26,11 @@
 //   (mesma referência fixa: repetir não duplica a nota).
 //   Corpo: serviceDescription, amount, cityServiceCode (settings
 //   emitfy_codigo_servico_municipal), federalServiceCode (item LC 116 salvo
-//   em nfse_prestador_item_lista_servico), iss.rate (emitfy_iss_aliquota) e
-//   borrower {name, taxId (CPF), email} do responsável.
+//   em nfse_prestador_item_lista_servico), nbs (código NBS de 9 dígitos da
+//   reforma — settings emitfy_nbs, exigido pela Emissor Nacional; doc da
+//   Emitfy: campo canônico `nbs`, alias legado `nbsCode`),
+//   iss.rate (emitfy_iss_aliquota) e borrower {name, taxId (CPF), email} do
+//   responsável.
 //   Resposta 200 = nota na FILA → nfse_status='pendente' e o id da Emitfy em
 //   nfse_provider_id. A autorização NÃO volta no POST: a consulta
 //   POST /backend/v1/nfse/consultar/{id} faz GET {base}/companies/{companyId}
@@ -279,12 +282,14 @@ onRecordUpdate((e) => {
     var emRateRaw = trim(settingsValue(e.app, 'emitfy_iss_aliquota')).replace(',', '.')
     var emRate = Number(emRateRaw)
     var emItem = trim(settingsValue(e.app, 'nfse_prestador_item_lista_servico'))
+    var emNbs = onlyDigits(settingsValue(e.app, 'emitfy_nbs'))
     var emMissing = []
     if (emKey === '' || emSecret === '' || emCompany === '') {
       emMissing.push('API key, API secret e company ID')
     }
     if (emCityCode === '') emMissing.push('código do serviço municipal')
     if (emItem === '') emMissing.push('item da lista de serviço (LC 116)')
+    if (emNbs === '') emMissing.push('código NBS (9 dígitos)')
     if (emRateRaw === '' || !(emRate >= 0)) emMissing.push('alíquota do ISS')
     if (emMissing.length > 0) {
       record.set('nfse_status', 'pendente_credenciais')
@@ -301,6 +306,9 @@ onRecordUpdate((e) => {
       amount: amount,
       cityServiceCode: emCityCode,
       federalServiceCode: emItem,
+      // Código NBS de 9 dígitos (Emissor Nacional / reforma) — settings
+      // emitfy_nbs; doc da Emitfy: campo canônico `nbs`.
+      nbs: emNbs,
       iss: { rate: emRate, isWithheld: false },
       borrower: {
         name: guardianName,
@@ -803,12 +811,14 @@ routerAdd('POST', '/backend/v1/nfse/reemitir/{id}', (e) => {
       var emRateRaw = trim(settingsValue(e.app, 'emitfy_iss_aliquota')).replace(',', '.')
       var emRate = Number(emRateRaw)
       var emItem = trim(settingsValue(e.app, 'nfse_prestador_item_lista_servico'))
+      var emNbs = onlyDigits(settingsValue(e.app, 'emitfy_nbs'))
       var emMissing = []
       if (emKey === '' || emSecret === '' || emCompany === '') {
         emMissing.push('API key, API secret e company ID')
       }
       if (emCityCode === '') emMissing.push('código do serviço municipal')
       if (emItem === '') emMissing.push('item da lista de serviço (LC 116)')
+      if (emNbs === '') emMissing.push('código NBS (9 dígitos)')
       if (emRateRaw === '' || !(emRate >= 0)) emMissing.push('alíquota do ISS')
       if (emMissing.length > 0) {
         return e.json(400, {
@@ -825,6 +835,9 @@ routerAdd('POST', '/backend/v1/nfse/reemitir/{id}', (e) => {
         amount: amount,
         cityServiceCode: emCityCode,
         federalServiceCode: emItem,
+        // Código NBS de 9 dígitos (Emissor Nacional / reforma) — settings
+        // emitfy_nbs; doc da Emitfy: campo canônico `nbs`.
+        nbs: emNbs,
         iss: { rate: emRate, isWithheld: false },
         borrower: {
           name: guardianName,
