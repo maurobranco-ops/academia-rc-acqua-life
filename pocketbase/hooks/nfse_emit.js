@@ -203,6 +203,47 @@ onRecordUpdate((e) => {
     return trim(v).replace(/[^0-9]/g, '')
   }
 
+  // Credenciais da Emitfy POR AMBIENTE: o conjunto é escolhido pelo ambiente
+  // salvo (emitfy_ambiente → prefixo emitfy_sandbox_/emitfy_prod_). Se o
+  // conjunto do ambiente ativo estiver incompleto, cai no FALLBACK das chaves
+  // legadas compartilhadas (emitfy_api_key/api_secret/company_id — migração
+  // 1733000008 as manteve; o formulário grava só nas chaves por ambiente).
+  // complete=false ⇒ o chamador bloqueia o envio com mensagem clara.
+  function emitfyCredFor(appRef, env) {
+    var prefix = env === 'producao' ? 'emitfy_prod_' : 'emitfy_sandbox_'
+    var apiKey = trim(settingsValue(appRef, prefix + 'api_key'))
+    var apiSecret = trim(settingsValue(appRef, prefix + 'api_secret'))
+    var companyId = trim(settingsValue(appRef, prefix + 'company_id'))
+    if (apiKey !== '' && apiSecret !== '' && companyId !== '') {
+      return {
+        complete: true,
+        apiKey: apiKey,
+        apiSecret: apiSecret,
+        companyId: companyId,
+        source: 'ambiente',
+      }
+    }
+    var lgKey = trim(settingsValue(appRef, 'emitfy_api_key'))
+    var lgSecret = trim(settingsValue(appRef, 'emitfy_api_secret'))
+    var lgCompany = trim(settingsValue(appRef, 'emitfy_company_id'))
+    if (lgKey !== '' && lgSecret !== '' && lgCompany !== '') {
+      return {
+        complete: true,
+        apiKey: lgKey,
+        apiSecret: lgSecret,
+        companyId: lgCompany,
+        source: 'legado',
+      }
+    }
+    return {
+      complete: false,
+      apiKey: apiKey,
+      apiSecret: apiSecret,
+      companyId: companyId,
+      source: 'incompleto',
+    }
+  }
+
   // ==== início da emissão ===================================================
   var chargeId = record.id
   var status = record.getString('status')
@@ -278,10 +319,19 @@ onRecordUpdate((e) => {
   var provedor = settingsValue(e.app, 'provedor_nfse') === 'emitfy' ? 'emitfy' : 'focus'
 
   if (provedor === 'emitfy') {
-    var emKey = settingsValue(e.app, 'emitfy_api_key')
-    var emSecret = settingsValue(e.app, 'emitfy_api_secret')
-    var emCompany = settingsValue(e.app, 'emitfy_company_id')
     var emEnv = settingsValue(e.app, 'emitfy_ambiente') === 'producao' ? 'producao' : 'sandbox'
+    var emCred = emitfyCredFor(e.app, emEnv)
+    var emKey = emCred.apiKey
+    var emSecret = emCred.apiSecret
+    var emCompany = emCred.companyId
+    console.log(
+      '[nfse-emit] emitfy charge=' +
+        chargeId +
+        ' credenciais ambiente=' +
+        emEnv +
+        ' origem=' +
+        emCred.source,
+    )
     var emBase =
       emEnv === 'producao' ? 'https://api.emitfy.com/v1' : 'https://sandbox-api.emitfy.com/v1'
     var emCityCode = trim(settingsValue(e.app, 'emitfy_codigo_servico_municipal'))
@@ -293,10 +343,28 @@ onRecordUpdate((e) => {
     // aqui). Opcional: vazio = não enviar (Emitfy usa o padrão da empresa).
     var emItem = onlyDigits(settingsValue(e.app, 'emitfy_item_lc116')).substring(0, 6)
     var emNbs = onlyDigits(settingsValue(e.app, 'emitfy_nbs'))
-    var emMissing = []
-    if (emKey === '' || emSecret === '' || emCompany === '') {
-      emMissing.push('API key, API secret e company ID')
+    // Ambiente ativo sem credenciais (nem fallback legado): BLOQUEIA com
+    // mensagem clara — nada é enviado à Emitfy.
+    var emCredLabel = emEnv === 'producao' ? 'Produção' : 'Sandbox'
+    if (!emCred.complete) {
+      record.set('nfse_status', 'pendente_credenciais')
+      record.set(
+        'nfse_erro',
+        'Emitfy não configurada: preencha as credenciais do ambiente ' +
+          emCredLabel +
+          ' (API key, API secret e company ID) em /configuracoes.',
+      )
+      console.log(
+        '[nfse-emit] emitfy charge=' +
+          chargeId +
+          ' credenciais ' +
+          emEnv +
+          ' incompletas — envio bloqueado',
+      )
+      e.next()
+      return
     }
+    var emMissing = []
     if (emCityCode === '') emMissing.push('código do serviço municipal')
     if (emNbs === '') emMissing.push('código NBS (9 dígitos)')
     if (emRateRaw === '' || !(emRate >= 0)) emMissing.push('alíquota do ISS')
@@ -839,10 +907,47 @@ routerAdd('POST', '/backend/v1/nfse/reemitir/{id}', (e) => {
     var provedor = settingsValue(e.app, 'provedor_nfse') === 'emitfy' ? 'emitfy' : 'focus'
 
     if (provedor === 'emitfy') {
-      var emKey = settingsValue(e.app, 'emitfy_api_key')
-      var emSecret = settingsValue(e.app, 'emitfy_api_secret')
-      var emCompany = settingsValue(e.app, 'emitfy_company_id')
       var emEnv = settingsValue(e.app, 'emitfy_ambiente') === 'producao' ? 'producao' : 'sandbox'
+      // Credenciais do ambiente salvo (Sandbox/Produção) — helper embutido
+      // (JSVM: funções top-level não são visíveis dentro de routerAdd).
+      function emitfyCredFor(appRef, env) {
+        var prefix = env === 'producao' ? 'emitfy_prod_' : 'emitfy_sandbox_'
+        var key1 = trim(settingsValue(appRef, prefix + 'api_key'))
+        var secret1 = trim(settingsValue(appRef, prefix + 'api_secret'))
+        var company1 = trim(settingsValue(appRef, prefix + 'company_id'))
+        if (key1 !== '' && secret1 !== '' && company1 !== '') {
+          return {
+            complete: true,
+            apiKey: key1,
+            apiSecret: secret1,
+            companyId: company1,
+            source: 'ambiente',
+          }
+        }
+        var lgKey = trim(settingsValue(appRef, 'emitfy_api_key'))
+        var lgSecret = trim(settingsValue(appRef, 'emitfy_api_secret'))
+        var lgCompany = trim(settingsValue(appRef, 'emitfy_company_id'))
+        if (lgKey !== '' && lgSecret !== '' && lgCompany !== '') {
+          return {
+            complete: true,
+            apiKey: lgKey,
+            apiSecret: lgSecret,
+            companyId: lgCompany,
+            source: 'legado',
+          }
+        }
+        return {
+          complete: false,
+          apiKey: key1,
+          apiSecret: secret1,
+          companyId: company1,
+          source: 'incompleto',
+        }
+      }
+      var emCred = emitfyCredFor(e.app, emEnv)
+      var emKey = emCred.apiKey
+      var emSecret = emCred.apiSecret
+      var emCompany = emCred.companyId
       var emBase =
         emEnv === 'producao' ? 'https://api.emitfy.com/v1' : 'https://sandbox-api.emitfy.com/v1'
       var emCityCode = trim(settingsValue(e.app, 'emitfy_codigo_servico_municipal'))
@@ -855,8 +960,11 @@ routerAdd('POST', '/backend/v1/nfse/reemitir/{id}', (e) => {
       var emItem = onlyDigits(settingsValue(e.app, 'emitfy_item_lc116')).substring(0, 6)
       var emNbs = onlyDigits(settingsValue(e.app, 'emitfy_nbs'))
       var emMissing = []
-      if (emKey === '' || emSecret === '' || emCompany === '') {
-        emMissing.push('API key, API secret e company ID')
+      var emCredLabel = emEnv === 'producao' ? 'Produção' : 'Sandbox'
+      if (!emCred.complete) {
+        emMissing.push(
+          'credenciais do ambiente ' + emCredLabel + ' (API key, API secret e company ID)',
+        )
       }
       if (emCityCode === '') emMissing.push('código do serviço municipal')
       if (emNbs === '') emMissing.push('código NBS (9 dígitos)')
@@ -910,6 +1018,14 @@ routerAdd('POST', '/backend/v1/nfse/reemitir/{id}', (e) => {
       // responsável sem endereço estruturado (migration 0016).
       var emFscLog = emItem !== '' ? emItem : '-'
       var emAddrLog = emAddressKeys.length > 0 ? 'sim' : 'nao'
+      console.log(
+        '[nfse-reemitir] emitfy charge=' +
+          chargeId +
+          ' credenciais ambiente=' +
+          emEnv +
+          ' origem=' +
+          emCred.source,
+      )
 
       charge.set('nfse_status', 'enviando')
       charge.set('nfse_erro', '')
@@ -1301,16 +1417,58 @@ routerAdd('POST', '/backend/v1/nfse/consultar/{id}', (e) => {
       })
     }
 
-    var emKey = settingsValue(e.app, 'emitfy_api_key')
-    var emSecret = settingsValue(e.app, 'emitfy_api_secret')
-    var emCompany = settingsValue(e.app, 'emitfy_company_id')
-    if (emKey === '' || emSecret === '' || emCompany === '') {
-      return e.json(400, {
-        success: false,
-        message: 'Credenciais da Emitfy não configuradas. Preencha em /configuracoes.',
-      })
+    // Credenciais do ambiente salvo (Sandbox/Produção) — helper embutido
+    // (JSVM: funções top-level não são visíveis dentro de routerAdd).
+    function emitfyCredFor(appRef, env) {
+      var prefix = env === 'producao' ? 'emitfy_prod_' : 'emitfy_sandbox_'
+      var key1 = trim(settingsValue(appRef, prefix + 'api_key'))
+      var secret1 = trim(settingsValue(appRef, prefix + 'api_secret'))
+      var company1 = trim(settingsValue(appRef, prefix + 'company_id'))
+      if (key1 !== '' && secret1 !== '' && company1 !== '') {
+        return {
+          complete: true,
+          apiKey: key1,
+          apiSecret: secret1,
+          companyId: company1,
+          source: 'ambiente',
+        }
+      }
+      var lgKey = trim(settingsValue(appRef, 'emitfy_api_key'))
+      var lgSecret = trim(settingsValue(appRef, 'emitfy_api_secret'))
+      var lgCompany = trim(settingsValue(appRef, 'emitfy_company_id'))
+      if (lgKey !== '' && lgSecret !== '' && lgCompany !== '') {
+        return {
+          complete: true,
+          apiKey: lgKey,
+          apiSecret: lgSecret,
+          companyId: lgCompany,
+          source: 'legado',
+        }
+      }
+      return {
+        complete: false,
+        apiKey: key1,
+        apiSecret: secret1,
+        companyId: company1,
+        source: 'incompleto',
+      }
     }
     var emEnv = settingsValue(e.app, 'emitfy_ambiente') === 'producao' ? 'producao' : 'sandbox'
+    var emCred = emitfyCredFor(e.app, emEnv)
+    var emKey = emCred.apiKey
+    var emSecret = emCred.apiSecret
+    var emCompany = emCred.companyId
+    var emCredLabel = emEnv === 'producao' ? 'Produção' : 'Sandbox'
+    if (!emCred.complete) {
+      return e.json(400, {
+        success: false,
+        message:
+          'Credenciais da Emitfy não configuradas: preencha as credenciais do ambiente ' +
+          emCredLabel +
+          ' em /configuracoes.',
+      })
+    }
+    console.log('[nfse-consultar] credenciais ambiente=' + emEnv + ' origem=' + emCred.source)
     var emBase =
       emEnv === 'producao' ? 'https://api.emitfy.com/v1' : 'https://sandbox-api.emitfy.com/v1'
 

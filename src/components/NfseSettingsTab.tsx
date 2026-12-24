@@ -39,11 +39,15 @@ export const NFSE_SETTINGS = {
   environment: 'nfse_ambiente',
   tokenHomologacao: 'nfse_focus_token_homologacao',
   tokenProducao: 'nfse_focus_token_producao',
-  // Credenciais da Emitfy — lidas PELO MESMO NOME pelo hook de emissão
-  // (pocketbase/hooks/nfse_emit.js). Não renomear.
-  emitfyApiKey: 'emitfy_api_key',
-  emitfyApiSecret: 'emitfy_api_secret',
-  emitfyCompanyId: 'emitfy_company_id',
+  // Credenciais da Emitfy POR AMBIENTE (Sandbox/Produção) — lidas PELO MESMO
+  // NOME pelo hook de emissão (pocketbase/hooks/nfse_emit.js), que escolhe o
+  // conjunto pelo ambiente salvo (emitfy_ambiente). Não renomear.
+  emitfySandboxApiKey: 'emitfy_sandbox_api_key',
+  emitfySandboxApiSecret: 'emitfy_sandbox_api_secret',
+  emitfySandboxCompanyId: 'emitfy_sandbox_company_id',
+  emitfyProdApiKey: 'emitfy_prod_api_key',
+  emitfyProdApiSecret: 'emitfy_prod_api_secret',
+  emitfyProdCompanyId: 'emitfy_prod_company_id',
   emitfyAmbiente: 'emitfy_ambiente',
   emitfyCodigoServicoMunicipal: 'emitfy_codigo_servico_municipal',
   emitfyIssAliquota: 'emitfy_iss_aliquota',
@@ -133,10 +137,12 @@ export function NfseSettingsTab({ settings, onUpdateSetting, onReload }: NfseSet
   const [environment, setEnvironment] = useState<NfseEnvironment>('homologacao')
   const [tokenDraft, setTokenDraft] = useState('')
   const [showToken, setShowToken] = useState(false)
-  const [emitfyKeyDraft, setEmitfyKeyDraft] = useState('')
-  const [emitfySecretDraft, setEmitfySecretDraft] = useState('')
   const [showEmitfyKey, setShowEmitfyKey] = useState(false)
   const [showEmitfySecret, setShowEmitfySecret] = useState(false)
+  // Rascunhos de API key/secret da Emitfy (só gravados se o usuário digitar;
+  // limpos ao salvar — o valor salvo nunca é exibido de novo).
+  const [emitfyKeyDraft, setEmitfyKeyDraft] = useState('')
+  const [emitfySecretDraft, setEmitfySecretDraft] = useState('')
   const [saving, setSaving] = useState(false)
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<FocusTestResult | null>(null)
@@ -148,10 +154,23 @@ export function NfseSettingsTab({ settings, onUpdateSetting, onReload }: NfseSet
     environment === 'producao' ? NFSE_SETTINGS.tokenProducao : NFSE_SETTINGS.tokenHomologacao
   const savedToken = settings[tokenKey] || ''
 
-  const savedEmitfyKey = settings[NFSE_SETTINGS.emitfyApiKey] || ''
-  const savedEmitfySecret = settings[NFSE_SETTINGS.emitfyApiSecret] || ''
   const savedEmitfyEnv = (settings[NFSE_SETTINGS.emitfyAmbiente] as EmitfyEnvironment) || 'sandbox'
-  const savedEmitfyCompanyId = settings[NFSE_SETTINGS.emitfyCompanyId] || ''
+  // Chaves de settings do perfil de credenciais do ambiente selecionado.
+  const credKeys =
+    savedEmitfyEnv === 'producao'
+      ? {
+          apiKey: NFSE_SETTINGS.emitfyProdApiKey,
+          apiSecret: NFSE_SETTINGS.emitfyProdApiSecret,
+          companyId: NFSE_SETTINGS.emitfyProdCompanyId,
+        }
+      : {
+          apiKey: NFSE_SETTINGS.emitfySandboxApiKey,
+          apiSecret: NFSE_SETTINGS.emitfySandboxApiSecret,
+          companyId: NFSE_SETTINGS.emitfySandboxCompanyId,
+        }
+  const savedEmitfyKey = settings[credKeys.apiKey] || ''
+  const savedEmitfySecret = settings[credKeys.apiSecret] || ''
+  const savedEmitfyCompanyId = settings[credKeys.companyId] || ''
 
   // Sincroniza o formulário quando os settings carregam/recarregam ou o
   // ambiente muda: campos de segredo voltam vazios (nunca devolve o salvo).
@@ -161,13 +180,13 @@ export function NfseSettingsTab({ settings, onUpdateSetting, onReload }: NfseSet
     setTestResult(null)
   }, [environment, savedToken === ''])
 
-  // Campos de credencial da Emitfy também voltam vazios depois de salvar.
+  // Campos de segredo da Emitfy voltam vazios quando os settings recarregam
+  // (o Company ID do perfil é exibido direto do settings — o valor salvo
+  // reaparece ao alternar o ambiente, sem apagar o do outro perfil).
   useEffect(() => {
-    setEmitfyKeyDraft('')
-    setEmitfySecretDraft('')
     setShowEmitfyKey(false)
     setShowEmitfySecret(false)
-  }, [savedEmitfyKey === '', savedEmitfySecret === ''])
+  }, [savedEmitfyEnv, savedEmitfyKey === '', savedEmitfySecret === ''])
 
   const handleEnvironmentChange = (value: string) => {
     setEnvironment(value === 'producao' ? 'producao' : 'homologacao')
@@ -203,10 +222,13 @@ export function NfseSettingsTab({ settings, onUpdateSetting, onReload }: NfseSet
       if (tokenDraft.trim() !== '') {
         updates.push([tokenKey, tokenDraft.trim()])
       }
-      // Credenciais da Emitfy (gravadas mesmo com provedor=focus, para
-      // hibernar — a troca de provedor não apaga nada).
+      // Credenciais da Emitfy POR AMBIENTE (gravadas mesmo com provedor=focus,
+      // para hibernar — a troca de provedor não apaga nada): Company ID e
+      // API key/secret vão para o perfil do ambiente selecionado. API
+      // key/secret: grava só se o usuário colou algo novo; vazio no campo não
+      // apaga o salvo (mesma regra do token da Focus).
       updates.push([NFSE_SETTINGS.emitfyAmbiente, savedEmitfyEnv])
-      updates.push([NFSE_SETTINGS.emitfyCompanyId, savedEmitfyCompanyId.trim()])
+      updates.push([credKeys.companyId, savedEmitfyCompanyId.trim()])
       updates.push([
         NFSE_SETTINGS.emitfyCodigoServicoMunicipal,
         (settings[NFSE_SETTINGS.emitfyCodigoServicoMunicipal] || '').trim(),
@@ -229,10 +251,10 @@ export function NfseSettingsTab({ settings, onUpdateSetting, onReload }: NfseSet
       // API key/secret: grava só se o usuário colou algo novo; vazio no campo
       // não apaga o salvo (mesma regra do token da Focus).
       if (emitfyKeyDraft.trim() !== '') {
-        updates.push([NFSE_SETTINGS.emitfyApiKey, emitfyKeyDraft.trim()])
+        updates.push([credKeys.apiKey, emitfyKeyDraft.trim()])
       }
       if (emitfySecretDraft.trim() !== '') {
-        updates.push([NFSE_SETTINGS.emitfyApiSecret, emitfySecretDraft.trim()])
+        updates.push([credKeys.apiSecret, emitfySecretDraft.trim()])
       }
       for (const [key, value] of updates) {
         await academyService.updateSetting(key, value)
@@ -343,9 +365,38 @@ export function NfseSettingsTab({ settings, onUpdateSetting, onReload }: NfseSet
               Credenciais da Emitfy
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {/* Ambiente: escolhe QUAL perfil de credenciais é exibido abaixo
+                  e qual conjunto o hook usa (emissão, reemissão e consulta). */}
+              <div className="space-y-1">
+                <Label htmlFor="emitfy-ambiente" className="font-semibold text-[#1E2A3A]">
+                  Ambiente (Sandbox/Produção)
+                </Label>
+                <Select
+                  value={savedEmitfyEnv}
+                  onValueChange={(v) =>
+                    onUpdateSetting(
+                      NFSE_SETTINGS.emitfyAmbiente,
+                      v === 'producao' ? 'producao' : 'sandbox',
+                    )
+                  }
+                >
+                  <SelectTrigger id="emitfy-ambiente" className="focus-visible:ring-[#D4AF37]">
+                    <SelectValue placeholder="Selecione o ambiente" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="sandbox">Sandbox (testes)</SelectItem>
+                    <SelectItem value="producao">Produção</SelectItem>
+                  </SelectContent>
+                </Select>
+                <p className="text-[11px] text-[#6C757D]">
+                  API Key, API Secret e Company ID têm um conjunto POR AMBIENTE: alternar exibe os
+                  campos do perfil escolhido e mantém os do outro salvos. A emissão usa sempre o
+                  conjunto do ambiente ativo.
+                </p>
+              </div>
               <div className="space-y-1">
                 <Label htmlFor="emitfy-api-key" className="font-semibold text-[#1E2A3A]">
-                  API Key
+                  API Key ({savedEmitfyEnv === 'producao' ? 'Produção' : 'Sandbox'})
                 </Label>
                 <div className="relative">
                   <Input
@@ -373,7 +424,7 @@ export function NfseSettingsTab({ settings, onUpdateSetting, onReload }: NfseSet
               </div>
               <div className="space-y-1">
                 <Label htmlFor="emitfy-api-secret" className="font-semibold text-[#1E2A3A]">
-                  API Secret
+                  API Secret ({savedEmitfyEnv === 'producao' ? 'Produção' : 'Sandbox'})
                 </Label>
                 <div className="relative">
                   <Input
@@ -405,38 +456,16 @@ export function NfseSettingsTab({ settings, onUpdateSetting, onReload }: NfseSet
               </div>
               <div className="space-y-1">
                 <Label htmlFor="emitfy-company-id" className="font-semibold text-[#1E2A3A]">
-                  Company ID
+                  Company ID ({savedEmitfyEnv === 'producao' ? 'Produção' : 'Sandbox'})
                 </Label>
                 <Input
                   id="emitfy-company-id"
                   value={savedEmitfyCompanyId}
-                  onChange={(e) => onUpdateSetting(NFSE_SETTINGS.emitfyCompanyId, e.target.value)}
+                  onChange={(e) => onUpdateSetting(credKeys.companyId, e.target.value)}
                   autoComplete="off"
                   placeholder="ID da empresa no painel da Emitfy"
                   className="font-mono focus-visible:ring-[#D4AF37]"
                 />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="emitfy-ambiente" className="font-semibold text-[#1E2A3A]">
-                  Ambiente
-                </Label>
-                <Select
-                  value={savedEmitfyEnv}
-                  onValueChange={(v) =>
-                    onUpdateSetting(
-                      NFSE_SETTINGS.emitfyAmbiente,
-                      v === 'producao' ? 'producao' : 'sandbox',
-                    )
-                  }
-                >
-                  <SelectTrigger id="emitfy-ambiente" className="focus-visible:ring-[#D4AF37]">
-                    <SelectValue placeholder="Selecione o ambiente" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="sandbox">Sandbox (testes)</SelectItem>
-                    <SelectItem value="producao">Produção</SelectItem>
-                  </SelectContent>
-                </Select>
               </div>
               <div className="space-y-1">
                 <Label htmlFor="emitfy-codigo-servico" className="font-semibold text-[#1E2A3A]">
@@ -526,8 +555,13 @@ export function NfseSettingsTab({ settings, onUpdateSetting, onReload }: NfseSet
               </div>
             </div>
             <p className="text-[11px] text-[#6C757D]">
-              Credenciais salvas no servidor, usadas apenas pelo backend — nunca exibidas de novo
-              nesta tela.
+              {savedEmitfyKey !== '' || savedEmitfySecret !== '' || savedEmitfyCompanyId !== ''
+                ? 'O ambiente ' +
+                  (savedEmitfyEnv === 'producao' ? 'Produção' : 'Sandbox') +
+                  ' já tem credenciais salvas. '
+                : ''}
+              Credenciais salvas no servidor, usadas apenas pelo backend — API Key e Secret nunca
+              exibidas de novo nesta tela.
             </p>
           </div>
         )}
