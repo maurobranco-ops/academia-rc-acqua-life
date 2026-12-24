@@ -194,6 +194,27 @@ export default function Charges() {
   const [sendingWaId, setSendingWaId] = useState<string | null>(null)
   const [settingsMap, setSettingsMap] = useState<Record<string, string>>({})
 
+  // Busca local da página (autocompletar de cobranças). INDEPENDENTE do
+  // `studentSearchQuery` (que é do diálogo "Emitir Nova Cobrança") e do input
+  // global de alunos do header (Layout.tsx) — a mudança é local em /cobrancas.
+  const [chargeSearchQuery, setChargeSearchQuery] = useState('')
+  const [chargeSuggestionsOpen, setChargeSuggestionsOpen] = useState(false)
+  const [highlightedChargeId, setHighlightedChargeId] = useState<string | null>(null)
+  const chargeSearchRef = useRef<HTMLDivElement | null>(null)
+  const cardRefs = useRef<Record<string, HTMLDivElement | null>>({})
+
+  // Fecha o dropdown da busca local ao clicar fora dele.
+  useEffect(() => {
+    if (!chargeSuggestionsOpen) return
+    const onDocClick = (e: MouseEvent) => {
+      if (chargeSearchRef.current && !chargeSearchRef.current.contains(e.target as Node)) {
+        setChargeSuggestionsOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', onDocClick)
+    return () => document.removeEventListener('mousedown', onDocClick)
+  }, [chargeSuggestionsOpen])
+
   const loadData = async () => {
     try {
       const [cData, sData, pData, stData] = await Promise.all([
@@ -647,12 +668,91 @@ export default function Charges() {
     }
   }
 
-  // Ordenação: vencimento mais próximo primeiro (crescente) e, em caso de
-  // empate, ordem alfabética do nome do aluno. Aplica-se ao resultado já
-  // filtrado pela aba de status.
+  // Sugestões da busca local de cobranças: casa por nome do aluno OU CPF do
+  // responsável (também aceita nome do responsável e CPF do aluno), limitado a
+  // 8. Mostra nome, descrição da mensalidade, valor e status de cada cobrança.
+  const chargeSuggestions = useMemo(() => {
+    const raw = chargeSearchQuery.trim()
+    if (!raw) return []
+    const norm = normalizeName(raw)
+    const digits = raw.replace(/\D/g, '')
+    return charges
+      .filter((c) => c.status !== 'cancelada')
+      .map((c) => ({ charge: c, student: students.find((s) => s.id === c.student_id) }))
+      .filter(({ charge, student }) => {
+        const matchName = student?.name ? normalizeName(student.name).includes(norm) : false
+        const matchGuardianName = student?.guardian_name
+          ? normalizeName(student.guardian_name).includes(norm)
+          : false
+        const matchGuardianCpf = student?.guardian_cpf
+          ? student.guardian_cpf.replace(/\D/g, '').includes(digits)
+          : false
+        const matchStudentCpf = student?.cpf
+          ? student.cpf.replace(/\D/g, '').includes(digits)
+          : false
+        const matchDescription = normalizeName(charge.description).includes(norm)
+        return (
+          matchName || matchGuardianName || matchGuardianCpf || matchStudentCpf || matchDescription
+        )
+      })
+      .sort((a, b) => {
+        const dueA = a.charge.due_date || ''
+        const dueB = b.charge.due_date || ''
+        if (dueA !== dueB) return dueA < dueB ? -1 : 1
+        const nameA = normalizeName(a.student?.name || '')
+        const nameB = normalizeName(b.student?.name || '')
+        return nameA.localeCompare(nameB, 'pt-BR')
+      })
+      .slice(0, 8)
+  }, [charges, students, chargeSearchQuery])
+
+  // Clique numa sugestão: troca para a aba de status da cobrança (para o
+  // cartão existir na lista), rola até ele, destaca e fecha as sugestões.
+  const handleSelectChargeSuggestion = (chargeId: string) => {
+    const charge = charges.find((c) => c.id === chargeId)
+    if (!charge) return
+    setStatusTab(charge.status)
+    setChargeSuggestionsOpen(false)
+    setHighlightedChargeId(chargeId)
+    // O cartão só existe no DOM depois que a troca de aba renderiza — o
+    // scroll roda no tick seguinte ao re-render.
+    window.setTimeout(() => {
+      const el = cardRefs.current[chargeId]
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }, 80)
+    window.setTimeout(() => {
+      setHighlightedChargeId((cur) => (cur === chargeId ? null : cur))
+    }, 3000)
+  }
+
+  // Filtro fallback da lista de cartões: enquanto o usuário digita sem
+  // clicar numa sugestão, os cartões são filtrados pelo mesmo critério da
+  // busca (nome do aluno / CPF do responsável / descrição). A lista de
+  // sugestões fechada NÃO zera a busca — o texto continua filtrando.
+  const chargeFilterDigits = chargeSearchQuery.trim().replace(/\D/g, '')
+  const chargeFilterNorm = normalizeName(chargeSearchQuery.trim())
   const filteredCharges = useMemo(() => {
+    const bySearch = (c: ChargeRecord) => {
+      if (!chargeFilterNorm) return true
+      const st = students.find((s) => s.id === c.student_id)
+      const matchName = st?.name ? normalizeName(st.name).includes(chargeFilterNorm) : false
+      const matchGuardianName = st?.guardian_name
+        ? normalizeName(st.guardian_name).includes(chargeFilterNorm)
+        : false
+      const matchGuardianCpf = st?.guardian_cpf
+        ? st.guardian_cpf.replace(/\D/g, '').includes(chargeFilterDigits)
+        : false
+      const matchStudentCpf = st?.cpf
+        ? st.cpf.replace(/\D/g, '').includes(chargeFilterDigits)
+        : false
+      const matchDescription = normalizeName(c.description).includes(chargeFilterNorm)
+      return (
+        matchName || matchGuardianName || matchGuardianCpf || matchStudentCpf || matchDescription
+      )
+    }
     return charges
       .filter((c) => c.status === statusTab)
+      .filter(bySearch)
       .slice()
       .sort((a, b) => {
         const dueA = a.due_date || ''
@@ -662,7 +762,7 @@ export default function Charges() {
         const nameB = normalizeName(students.find((s) => s.id === b.student_id)?.name || '')
         return nameA.localeCompare(nameB, 'pt-BR')
       })
-  }, [charges, statusTab, students])
+  }, [charges, statusTab, students, chargeFilterNorm, chargeFilterDigits])
 
   if (loading) {
     return (
@@ -695,6 +795,93 @@ export default function Charges() {
           <p className="text-xs text-[#6C757D]">
             Emissão de faturas, cobranças e notificações por WhatsApp
           </p>
+        </div>
+
+        {/* Busca local da página de cobranças (autocompletar de cobranças).
+            NÃO é o input de alunos do header global (Layout.tsx). */}
+        <div
+          ref={chargeSearchRef}
+          className="relative w-full sm:w-72 lg:w-80 order-last sm:order-none"
+        >
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Input
+            type="text"
+            value={chargeSearchQuery}
+            onChange={(e) => {
+              setChargeSearchQuery(e.target.value)
+              setChargeSuggestionsOpen(e.target.value.trim().length > 0)
+            }}
+            onFocus={() => {
+              if (chargeSearchQuery.trim()) setChargeSuggestionsOpen(true)
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setChargeSuggestionsOpen(false)
+            }}
+            placeholder="Buscar cobrança por aluno ou CPF..."
+            aria-label="Buscar cobrança por nome do aluno ou CPF do responsável"
+            className="pl-9 pr-8 bg-[#F5F7FA] border-[#E0E4EA] text-xs md:text-sm h-10 rounded-xl focus-visible:ring-[#D4AF37]"
+          />
+          {chargeSearchQuery && (
+            <button
+              type="button"
+              onClick={() => {
+                setChargeSearchQuery('')
+                setChargeSuggestionsOpen(false)
+              }}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5"
+              aria-label="Limpar busca de cobranças"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+
+          {/* Dropdown de sugestões (nome do aluno, mensalidade, valor e status) */}
+          {chargeSuggestionsOpen && chargeSearchQuery.trim() && (
+            <div className="absolute top-full mt-2 w-full bg-white rounded-xl shadow-xl border border-slate-200 py-2 z-50 max-h-80 overflow-y-auto">
+              {chargeSuggestions.length === 0 ? (
+                <p className="px-3 py-3 text-xs text-slate-400 text-center">
+                  Nenhuma cobrança encontrada para "{chargeSearchQuery}".
+                </p>
+              ) : (
+                chargeSuggestions.map(({ charge, student }) => {
+                  const statusLabel = charge.status.replace('_', ' ').toUpperCase()
+                  return (
+                    <button
+                      key={charge.id}
+                      type="button"
+                      onClick={() => handleSelectChargeSuggestion(charge.id)}
+                      className="w-full text-left px-3 py-2 hover:bg-[#F5F7FA] transition"
+                    >
+                      <div className="flex items-center justify-between gap-2 min-w-0">
+                        <p className="text-xs font-bold text-[#0F1B3D] truncate">
+                          {student?.name || 'Aluno'}
+                        </p>
+                        <Badge
+                          className={`text-[9px] px-1.5 py-0 border shrink-0 ${
+                            charge.status === 'paga'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : charge.status === 'vencida'
+                                ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                : 'bg-amber-50 text-amber-700 border-amber-200'
+                          }`}
+                        >
+                          {statusLabel}
+                        </Badge>
+                      </div>
+                      <p className="text-[11px] text-slate-500 truncate">
+                        {charge.description} • R$ {charge.amount.toFixed(2)}
+                      </p>
+                      {student?.guardian_name && (
+                        <p className="text-[10px] text-slate-400 truncate">
+                          Resp: {student.guardian_name}
+                        </p>
+                      )}
+                    </button>
+                  )
+                })
+              )}
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center justify-end gap-2">
@@ -777,7 +964,9 @@ export default function Charges() {
         {filteredCharges.length === 0 ? (
           <Card className="bg-white border-[#E0E4EA] rounded-xl p-10 text-center text-[#6C757D]">
             <p className="text-sm">
-              Nenhuma cobrança nesta categoria ({statusTab.replace('_', ' ')}).
+              {chargeFilterNorm
+                ? `Nenhuma cobrança encontrada para "${chargeSearchQuery.trim()}" nesta categoria.`
+                : `Nenhuma cobrança nesta categoria (${statusTab.replace('_', ' ')}).`}
             </p>
           </Card>
         ) : (
@@ -796,7 +985,14 @@ export default function Charges() {
             return (
               <Card
                 key={charge.id}
-                className="bg-white border-[#E0E4EA] hover:border-[#D4AF37] transition-all rounded-xl shadow-xs overflow-hidden"
+                ref={(el) => {
+                  cardRefs.current[charge.id] = el
+                }}
+                className={`bg-white transition-all rounded-xl shadow-xs overflow-hidden ${
+                  highlightedChargeId === charge.id
+                    ? 'border-[#D4AF37] ring-2 ring-[#D4AF37]/60'
+                    : 'border-[#E0E4EA] hover:border-[#D4AF37]'
+                }`}
               >
                 <CardContent className="p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
                   {/* Left Info */}
