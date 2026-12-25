@@ -202,15 +202,18 @@ export default function Reports() {
     window.print()
   }
 
-  // Relatório de contatos: alunos ativos com endereço completo + e-mail.
+  // Relatório de contatos: TODOS os alunos ativos, com pendências marcadas.
   const contactReportEntries = useMemo(() => buildContactReportEntries(students), [students])
+  const contactPendentesCount = useMemo(
+    () => contactReportEntries.filter((e) => e.pending.length > 0).length,
+    [contactReportEntries],
+  )
 
   const handleExportContactsPdf = () => {
     if (contactReportEntries.length === 0) {
       toast({
         title: 'Nenhum aluno no relatório',
-        description:
-          'Nenhum aluno ativo tem endereço completo (CEP, logradouro, número, cidade e UF) e e-mail cadastrados.',
+        description: 'Nenhum aluno ativo encontrado para incluir no relatório de contatos.',
         variant: 'destructive',
       })
       return
@@ -219,7 +222,11 @@ export default function Reports() {
       generateContactsPdf(contactReportEntries)
       toast({
         title: 'Relatório de contatos exportado!',
-        description: `${contactReportEntries.length} aluno(s) incluído(s) no PDF.`,
+        description:
+          `${contactReportEntries.length} aluno(s) incluído(s) no PDF` +
+          (contactPendentesCount > 0
+            ? ` — ${contactPendentesCount} com pendências de cadastro (CEP, e-mail ou endereço).`
+            : ' — nenhum com pendência de cadastro.'),
       })
     } catch (err) {
       console.error(err)
@@ -257,6 +264,7 @@ export default function Reports() {
           <Badge className="bg-[#D4AF37]/15 text-[#8A6D1F] border-[#D4AF37]/40 h-6">
             {contactReportEntries.length} aluno{contactReportEntries.length === 1 ? '' : 's'} no
             relatório
+            {contactPendentesCount > 0 && `, ${contactPendentesCount} com pendências`}
           </Badge>
           <Button
             onClick={handleExportContactsPdf}
