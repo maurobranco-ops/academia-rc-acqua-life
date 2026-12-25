@@ -522,18 +522,19 @@ export default function Settings() {
       </div>
 
       <Tabs defaultValue="perfil" className="w-full">
-        {/* flex-wrap em toda largura: nada fica cortado fora da tela (a barra quebra em 2+ linhas). */}
-        <TabsList className="bg-white border border-[#E0E4EA] p-1 rounded-xl mb-6 w-full max-w-full h-auto flex flex-wrap gap-1 justify-start">
+        {/* flex-wrap + largura natural (sem shrink): cada legenda fica inteira, a barra
+            quebra no menor número de linhas e fica centralizada em qualquer largura. */}
+        <TabsList className="bg-white border border-[#E0E4EA] p-1.5 rounded-xl mb-6 w-full max-w-full h-auto flex flex-wrap gap-1.5 justify-center">
           {SETTINGS_TABS.map((tab) => (
             <TabsTrigger
               key={tab.value}
               value={tab.value}
               className={cn(
-                'data-[state=active]:bg-[#0F1B3D] data-[state=active]:text-white text-xs font-semibold rounded-lg px-3 py-2 min-w-0 gap-1.5 leading-snug whitespace-nowrap w-auto flex-1 sm:flex-none',
+                'data-[state=active]:bg-[#0F1B3D] data-[state=active]:text-white text-[11px] font-semibold rounded-lg px-2 py-1.5 gap-1 leading-snug whitespace-nowrap w-auto sm:px-3 sm:py-2 sm:text-xs',
                 tab.danger ? 'data-[state=active]:bg-rose-700' : 'data-[state=active]:bg-[#0F1B3D]',
               )}
             >
-              <tab.icon className="w-3.5 h-3.5 shrink-0" /> {tab.label}
+              <tab.icon className="w-3.5 h-3.5 shrink-0 hidden sm:block" /> {tab.label}
             </TabsTrigger>
           ))}
         </TabsList>
