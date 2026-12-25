@@ -8,6 +8,7 @@ import {
   Download,
   Printer,
   Loader2,
+  FileText,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
@@ -37,6 +38,7 @@ import type {
 } from '@/types/database'
 import { useToast } from '@/hooks/use-toast'
 import { formatDateBR, readDateParts } from '@/lib/dates'
+import { buildContactReportEntries, generateContactsPdf } from '@/lib/contactsPdf'
 import {
   BarChart,
   Bar,
@@ -200,6 +202,35 @@ export default function Reports() {
     window.print()
   }
 
+  // Relatório de contatos: alunos ativos com endereço completo + e-mail.
+  const contactReportEntries = useMemo(() => buildContactReportEntries(students), [students])
+
+  const handleExportContactsPdf = () => {
+    if (contactReportEntries.length === 0) {
+      toast({
+        title: 'Nenhum aluno no relatório',
+        description:
+          'Nenhum aluno ativo tem endereço completo (CEP, logradouro, número, cidade e UF) e e-mail cadastrados.',
+        variant: 'destructive',
+      })
+      return
+    }
+    try {
+      generateContactsPdf(contactReportEntries)
+      toast({
+        title: 'Relatório de contatos exportado!',
+        description: `${contactReportEntries.length} aluno(s) incluído(s) no PDF.`,
+      })
+    } catch (err) {
+      console.error(err)
+      toast({
+        title: 'Erro ao gerar o PDF',
+        description: 'Não foi possível gerar o relatório de contatos. Tente novamente.',
+        variant: 'destructive',
+      })
+    }
+  }
+
   const COLORS = ['#0F1B3D', '#17A2B8', '#D4AF37', '#FF6B6B', '#28A745']
 
   if (loading) {
@@ -214,18 +245,33 @@ export default function Reports() {
   return (
     <div className="space-y-6 animate-fade-in">
       {/* Top Header */}
-      <div>
-        <h2 className="text-2xl font-bold text-[#0F1B3D]">Central de Relatórios</h2>
-        <p className="text-xs text-[#6C757D]">
-          Extração analítica e auditoria de receitas, inadimplência e ocupação de turmas
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+        <div>
+          <h2 className="text-2xl font-bold text-[#0F1B3D]">Central de Relatórios</h2>
+          <p className="text-xs text-[#6C757D]">
+            Extração analítica e auditoria de receitas, inadimplência e ocupação de turmas
+          </p>
+        </div>
+        {/* Exportar PDF — Contatos */}
+        <div className="flex items-center gap-3 shrink-0">
+          <Badge className="bg-[#D4AF37]/15 text-[#8A6D1F] border-[#D4AF37]/40 h-6">
+            {contactReportEntries.length} aluno{contactReportEntries.length === 1 ? '' : 's'} no
+            relatório
+          </Badge>
+          <Button
+            onClick={handleExportContactsPdf}
+            className="bg-[#0F1B3D] hover:bg-[#1B2A5B] text-white text-xs font-bold h-9 gap-2"
+          >
+            <FileText className="w-4 h-4 text-[#D4AF37]" />
+            Exportar PDF — Contatos
+          </Button>
+        </div>
       </div>
 
       {/* ============================================================== */}
       {/* Report Cards Grid */}
       {/* ============================================================== */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* Card 1: Inadimplência */}
         <Card className="bg-white border-[#E0E4EA] hover:border-red-300 hover:shadow-md transition rounded-xl">
           <CardHeader className="flex flex-row items-start justify-between pb-2">
             <div>
