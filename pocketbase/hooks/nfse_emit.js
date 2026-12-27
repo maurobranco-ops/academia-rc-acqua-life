@@ -395,6 +395,8 @@ onRecordUpdate((e) => {
   var guardianUf = ''
   var guardianCity = ''
   var guardianAddressLegacy = ''
+  var guardianPhone = ''
+  var guardianWhatsapp = ''
   var chargeDescription = record.getString('description')
   try {
     var student = e.app.findRecordById('students', record.getString('student_id'))
@@ -411,6 +413,8 @@ onRecordUpdate((e) => {
     guardianUf = student.getString('uf')
     guardianCity = student.getString('city')
     guardianAddressLegacy = student.getString('address')
+    guardianPhone = student.getString('guardian_phone')
+    guardianWhatsapp = student.getString('whatsapp')
   } catch (errStudent) {
     console.log('[nfse-emit] aluno da cobrança ' + chargeId + ': ' + errStudent)
   }
@@ -537,6 +541,12 @@ onRecordUpdate((e) => {
     }
     var emCpf = onlyDigits(guardianCpf)
     if (emCpf !== '') emBody.borrower.taxId = emCpf
+    // Telefone do responsável: guardian_phone, senão whatsapp; só dígitos e só
+    // quando não vazio (campo omitido do borrower caso contrário).
+    var emPhone = onlyDigits(guardianPhone)
+    if (emPhone === '') emPhone = onlyDigits(guardianWhatsapp)
+    if (emPhone !== '') emBody.borrower.phone = emPhone
+    var emPhoneLog = emPhone !== '' ? 'sim' : 'nao'
     // federalServiceCode (item LC 116) só quando preenchido — sem ele a Emitfy
     // usa o item cadastrado na empresa.
     if (emItem !== '') emBody.federalServiceCode = emItem
@@ -615,6 +625,8 @@ onRecordUpdate((e) => {
         emFscLog +
         ' address=' +
         emAddrLog +
+        ' phone=' +
+        emPhoneLog +
         ' msg=' +
         (record.getString('nfse_erro') !== '' ? record.getString('nfse_erro') : 'ok'),
     )
@@ -1021,6 +1033,8 @@ routerAdd('POST', '/backend/v1/nfse/reemitir/{id}', (e) => {
     var guardianUf = ''
     var guardianCity = ''
     var guardianAddressLegacy = ''
+    var guardianPhone = ''
+    var guardianWhatsapp = ''
     var chargeDescription = charge.getString('description')
     try {
       var student = e.app.findRecordById('students', charge.getString('student_id'))
@@ -1037,6 +1051,8 @@ routerAdd('POST', '/backend/v1/nfse/reemitir/{id}', (e) => {
       guardianUf = student.getString('uf')
       guardianCity = student.getString('city')
       guardianAddressLegacy = student.getString('address')
+      guardianPhone = student.getString('guardian_phone')
+      guardianWhatsapp = student.getString('whatsapp')
     } catch (errStudent) {
       console.log('[nfse-reemitir] aluno da cobrança ' + chargeId + ': ' + errStudent)
     }
@@ -1288,6 +1304,12 @@ routerAdd('POST', '/backend/v1/nfse/reemitir/{id}', (e) => {
       }
       var emCpf = onlyDigits(guardianCpf)
       if (emCpf !== '') emBody.borrower.taxId = emCpf
+      // Telefone do responsável: guardian_phone, senão whatsapp; só dígitos e
+      // só quando não vazio (campo omitido do borrower caso contrário).
+      var emPhone = onlyDigits(guardianPhone)
+      if (emPhone === '') emPhone = onlyDigits(guardianWhatsapp)
+      if (emPhone !== '') emBody.borrower.phone = emPhone
+      var emPhoneLog = emPhone !== '' ? 'sim' : 'nao'
       // federalServiceCode (item LC 116) só quando preenchido — sem ele a
       // Emitfy usa o item cadastrado na empresa.
       if (emItem !== '') emBody.federalServiceCode = emItem
@@ -1388,7 +1410,9 @@ routerAdd('POST', '/backend/v1/nfse/reemitir/{id}', (e) => {
           ' na fila fsc=' +
           emFscLog +
           ' address=' +
-          emAddrLog,
+          emAddrLog +
+          ' phone=' +
+          emPhoneLog,
       )
       return e.json(200, {
         success: true,
