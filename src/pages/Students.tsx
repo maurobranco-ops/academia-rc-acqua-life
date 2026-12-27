@@ -142,7 +142,11 @@ export default function Students() {
   const [formDiscountedFee, setFormDiscountedFee] = useState<string>('')
   const [formDueDay, setFormDueDay] = useState<string>('5')
   const [formValidadePagto, setFormValidadePagto] = useState<string>('')
-  const [formStatus, setFormStatus] = useState<'ativo' | 'inativo'>('ativo')
+  // Status do formulário em 3 opções. Mapeamento (regra do usuário):
+  // - 'ativo'  → status='ativo'   + fee_suspended=false
+  // - 'isento' → status='ativo'   + fee_suspended=true
+  // - 'inativo'→ status='inativo' (fee_suspended preservado como está)
+  const [formStatus, setFormStatus] = useState<'ativo' | 'isento' | 'inativo'>('ativo')
   // Matrícula aquática: os DOIS exames obrigatórios (cardiológico + dermatológico),
   // PAR-Q, anamnese e uso de imagem
   const [formCardioDate, setFormCardioDate] = useState('')
@@ -400,7 +404,8 @@ export default function Students() {
     setFormValidadePagto(
       st.validade_do_ultimo_pagamento ? st.validade_do_ultimo_pagamento.substring(0, 10) : '',
     )
-    setFormStatus(st.status || 'ativo')
+    // Isento = ativo + fee_suspended; se inativo, mostra 'Inativo' (flag preservada)
+    setFormStatus(st.status === 'inativo' ? 'inativo' : st.fee_suspended ? 'isento' : 'ativo')
     setFormCardioDate(st.cardio_date ? st.cardio_date.substring(0, 10) : '')
     setFormCardioCrm(st.cardio_crm || '')
     setFormCardioStatus(st.cardio_status === 'entregue' ? 'entregue' : 'pendente')
@@ -553,7 +558,15 @@ export default function Students() {
         validade_do_ultimo_pagamento: formValidadePagto
           ? `${formValidadePagto} 00:00:00.000Z`
           : undefined,
-        status: formStatus,
+        // Isento = ativo + fee_suspended=true; Ativo = ativo + fee_suspended=false;
+        // Inativo = status='inativo' (fee_suspended permanece como está no registro)
+        status: formStatus === 'inativo' ? 'inativo' : 'ativo',
+        fee_suspended:
+          formStatus === 'isento'
+            ? true
+            : formStatus === 'inativo'
+              ? selectedStudent?.fee_suspended === true
+              : false,
         cardio_date: formCardioDate ? `${formCardioDate} 00:00:00.000Z` : undefined,
         cardio_crm: formCardioCrm.trim() || undefined,
         cardio_status: formCardioStatus,
@@ -2281,13 +2294,14 @@ export default function Students() {
                 <Label className="font-semibold text-[#1E2A3A]">Status do Aluno</Label>
                 <Select
                   value={formStatus}
-                  onValueChange={(v) => setFormStatus(v as 'ativo' | 'inativo')}
+                  onValueChange={(v) => setFormStatus(v as 'ativo' | 'isento' | 'inativo')}
                 >
                   <SelectTrigger className="focus:ring-[#D4AF37]">
                     <SelectValue placeholder="Selecione o status" />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="ativo">Ativo</SelectItem>
+                    <SelectItem value="isento">Isento (ativo, sem cobrança)</SelectItem>
                     <SelectItem value="inativo">Inativo</SelectItem>
                   </SelectContent>
                 </Select>
